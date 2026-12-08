@@ -125,7 +125,7 @@ jobs:
       - name: device inputs
         working-directory: device
         run: |
-          python3 scripts/extract-files.py --section Video
+          python3 scripts/extract-files.py
       - name: device inputs (wifi sources)
         working-directory: device
         continue-on-error: true
