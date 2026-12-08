@@ -1,0 +1,29 @@
+diff --git a/NativeRamBlock.cpp b/NativeRamBlock.cpp
+index 070c60b..94e478c 100644
+--- a/NativeRamBlock.cpp
++++ b/NativeRamBlock.cpp
+@@ -24,7 +24,9 @@
+ extern "C" {
+ extern unsigned long gPhysBase, gPhysSize;
+ // The kernel's release of loader memory (payload-addon-release.patch); absent in a kernel without it.
++#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+ bool ml_static_mfree_prepare(vm_offset_t, vm_size_t) __attribute__((weak_import));
++#endif
+ void IODTFreeLoaderInfo(const char *, void *, int);
+ int native_ram_block_volume_device(const char *, dev_t *, char *, size_t);
+ volatile uint32_t native_ram_block_ready = 0;
+@@ -408,12 +410,14 @@ bool NativeRamBlock::start(IOService *provider)
+   // A packed seed was copied page by page into this disk's own memory and hashed from there: nothing reads the loader's
+   // copy again. With boot-payload-release=1 its whole pages go back to the VM the way XNU returns loader memory, and the
+   // range leaves the registry's /chosen/memory-map, so a second start finds no seed instead of freed memory.
++#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+   uint32_t release = 0;
+   if (packedInput && !memory && PE_parse_boot_argn("boot-payload-release", &release, sizeof release) && release == 1 &&
+       ml_static_mfree_prepare && bytes <= INT32_MAX && ml_static_mfree_prepare(ml_static_ptovirt(physical), bytes)) {
+     IODTFreeLoaderInfo("PackedRAMDisk", reinterpret_cast<void *>(physical), static_cast<int>(bytes));
+     native_ram_block_seed_released = static_cast<uint32_t>(bytes >> 12);
+   }
++#endif
+   memcpy(native_ram_block_seed_sha256,seedHash,32);
+   native_ram_block_bytes = logical;
+   native_ram_block_sparse=(sparse.pages||isBig)?1:0;

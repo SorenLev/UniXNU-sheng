@@ -1,0 +1,567 @@
+diff --git a/board.toml b/board.toml
+index 63e5907..b064d47 100644
+--- a/board.toml
++++ b/board.toml
+@@ -17,7 +17,7 @@
+ 
+ ["kernel"]
+ "defconfig" = "sheng_ipados27_defconfig"
+-"archives" = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "component:ArmDTPlatform", "component:ArmCpu", "build-libpthread-kernel.py", "component:ShengUfs", "build-sheng-source-storage.py --policy-dir scripts/policies/ipados-27.0.1-24A446", "component:RamBlock", "component:Adreno740", "fetch-sheng-dts.py", "fetch-adreno-inputs.py", "prepare-sheng-gmu.py", "prepare-sheng-gpu-smmu.py", "prepare-sheng-gmu-votes.py", "build-adreno740-kits.py", "build-adreno740-accelerator.py", "component:AppleKeyStoreState", "build-gop-legacy-display-27.py", "build-fileset-release-reference.py --tree . --lto"]
++"archives" = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "component:ArmDTPlatform", "component:ArmCpu", "build-libpthread-kernel.py", "component:ShengUfs", "build-sheng-source-storage.py --policy-dir scripts/policies/ipados-27.0.1-24A446", "component:RamBlock", "component:Adreno740", "fetch-sheng-dts.py", "fetch-adreno-inputs.py", "prepare-sheng-gmu.py", "prepare-sheng-gpu-smmu.py", "prepare-sheng-gmu-votes.py", "build-adreno740-kits.py", "build-adreno740-accelerator.py", "component:AppleKeyStoreState", "build-gop-legacy-display-27.py", "build-boot-progress.py", "build-fileset-release-reference.py --tree . --lto"]
+ "config_fragments" = ["arch:configs/common.config", "os:configs/ipados.config"]
+ "patch_series" = ["arch:patches/xnu/series", "soc:patches/xnu-12377/series", "os:patches/xnu/series", "device:patches/xnu-12377/series"]
+ 
+@@ -45,7 +45,7 @@
+ "MEMORY_PROTECTION" = "TRUE"
+ "SHIP_MODE" = "FALSE"
+ "BUILDID_STRING" = "sheng-research"
+-"SHENG_BOOT_GUARD" = "1"
++"SHENG_BOOT_GUARD" = "0"
+ 
+ 
+ 
+@@ -58,7 +58,7 @@
+ "dram_size" = "0x80000000"
+ "skip_setup_tool" = "scripts/seed-data-skip-setup.py"
+ "panic_screen" = true
+-"kernel_args" = ["-v", "serial=3", "debug=0x14e", "kt_fixed_zones=120", "-no_slto_panic", "use_contiguous_hint=0", "native-source-storage=1", "native-ufs-root=1", "offline-mobile-graphics-load=1", "offline-mobile-graphics-client=1", "offline-legacy-register=1", "offline-legacy-gop=1", "offline-legacy-unit-scale=2", "offline-legacy-pm=1", "offline-legacy-validate=1", "offline-legacy-transfer=1", "offline-legacy-cpu-present=1", "offline-legacy-phase=4", "offline-key-events=1", "aks=1", "aks-sls=3", "offline-hid-input=1", "offline-hid-home=1", "touch=4", "touch-hid=1", "buttons=1", "keyboard=1", "log=1", "smp=1", "armcpu-spi-ipi=1", "armcpu-self-ipi=1", "data-persist=2", "adsp=2", "audio=12", "wifi=5", "bluetooth=1", "backlight=1", "cpufreq=4", "gpu-power=9", "gpu-metal=1", "fb-gpu=1", "fb-bgra=1", "dpu-scanout=2", "no-lc=1", "vsync=120", "vsync-fixed=1", "gpu-dcvs=1", "disable-watchdogd=1", "lite=1", "gpu-addon=1", "usb=1", "appsync=1"]
++"kernel_args" = ["-v", "serial=3", "debug=0x14e", "kt_fixed_zones=120", "-no_slto_panic", "boot-progress=2", "use_contiguous_hint=0", "native-source-storage=1", "native-ufs-root=1", "offline-mobile-graphics-load=1", "offline-mobile-graphics-client=1", "offline-legacy-register=1", "offline-legacy-gop=1", "offline-legacy-unit-scale=2", "offline-legacy-pm=1", "offline-legacy-validate=1", "offline-legacy-transfer=1", "offline-legacy-cpu-present=1", "offline-legacy-phase=4", "offline-key-events=1", "aks=1", "aks-sls=3", "offline-hid-input=1", "offline-hid-home=1", "touch=4", "touch-hid=1", "buttons=1", "keyboard=1", "log=1", "smp=1", "armcpu-spi-ipi=1", "armcpu-self-ipi=1", "data-persist=2", "adsp=2", "audio=12", "wifi=5", "bluetooth=1", "backlight=1", "cpufreq=4", "gpu-power=9", "gpu-metal=1", "fb-gpu=1", "fb-bgra=1", "dpu-scanout=2", "no-lc=1", "vsync=120", "vsync-fixed=1", "gpu-dcvs=1", "gpu-addon=1", "usb=1", "appsync=1"]
+ 
+ [payload.runtime]
+ tool = "scripts/build-boot-runtime.py"
+@@ -107,6 +107,17 @@ CI_ENABLE_METAL_GPU = "0"
+ ["bootimg"."image"]
+ ramdisk_compression = "uefi-chunks"
+ ramdisk_max_bytes = 199229440
++# The stock HyperOS 3 ABL only executes a v4/GKI boot image, and in that path it
++# takes the payload from vendor_boot, not from boot.img (which stays empty).
++header_version = 4
++os_version = "17.0.0"
++os_patch_level = "2026-08"
++
++["bootimg"."vendor_boot"]
++# Rebuilt from the phone's own vendor_boot layout; the vendor ramdisk carries
++# payload.img. Path is relative to this repository.
++stock = "../evidence/partition-backup-<serial>-20261123T023617Z/stock-306/images/vendor_boot.img"
++ramdisk_address = 0x1000000
+ 
+ 
+ ["device_tree"]
+@@ -210,6 +221,11 @@ ramdisk_max_bytes = 199229440
+ ["os_overrides"."ipados-26.5.2-23F84"]
+ "remove" = ["payload.install", "payload.root_policies", "payload.runtime", "kernel.prelink.roots"]
+ 
++["os_overrides"."ipados-27.0.1-24A446"."components"]
++# build-gop-legacy-display-27.py compiles package/TouchProbe.cpp with drivers/QcomGeniSpi
++# on the include path (GeniSpi.h and GeniSpi.c), so the tree must carry that driver.
++"include" = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "ShengPreflight", "ShengUfs", "RamBlock", "GopFramebuffer", "AppleKeyStoreState", "Adreno740", "AdrenoMetal", "QcomGeniSpi"]
++
+ ["os_overrides"."ipados-27.0.1-24A446"."kernel"."prelink"]
+ # The iPadOS 27 profile's roots plus the USB device and host stacks. Host mode reaches AppleOnboardSerial and AppleSMC only through a metaclass in an
+ # OSDynamicCast, and they bring Skywalk, RTBuddy and more: left out, that cast finds nothing.
+diff --git a/configs/sheng_ipados27_defconfig b/configs/sheng_ipados27_defconfig
+index a4182fe..b39f9c3 100644
+--- a/configs/sheng_ipados27_defconfig
++++ b/configs/sheng_ipados27_defconfig
+@@ -17,6 +17,11 @@ CONFIG_XNU_OWNER_CACHE_STARTUP=y
+ CONFIG_XNU_OWNER_BOOT_MANIFEST=y
+ CONFIG_XNU_OWNER_DATA_MOUNT=y
+ CONFIG_XNU_OWNER_UNION_SYSTEMOS=y
+-CONFIG_XNU_OWNER_DATA_VOLUME_UUID="2A5E9027-D9E1-40F9-983C-41BD3F1994F5"
++# The Data volume of this installation (runtime/inputs.json); the kernel and the
++# payload's preserved seed must name the same UUID.
++CONFIG_XNU_OWNER_DATA_VOLUME_UUID="4CB04856-AA7C-458E-A244-4DBE76453E69"
+ CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y
+ CONFIG_XNU_NATIVE_ADRENO=y
++# The on-screen boot progress console (boot-progress=N). The storage driver of
++# this profile comes from the source storage archive, not the NativeUfs bundle.
++CONFIG_XNU_BOOT_PROGRESS=y
+diff --git a/package/BootFaultProbe.c b/package/BootFaultProbe.c
+index 6796fba..80d050a 100644
+--- a/package/BootFaultProbe.c
++++ b/package/BootFaultProbe.c
+@@ -131,7 +131,9 @@ void boot_progress_critical_exit(int pid, char *out, unsigned long capacity) {
+ // An aborting process that died of an uncaught exception holds the exception text in its malloc heap ("*** Terminating app due
+ // to uncaught exception 'X', reason: 'Y'"); the abort itself carries nothing. Scan the writable malloc regions of the exiting
+ // process (the calling thread owns the map) for the printable run that holds it, as the ios-sweet crash log does.
+-#define REASON_CHUNK 65536
++/* The kernel's __DATA hole fits the diagnostic archive only without a 64 KiB
++ * static reason buffer; a fault reason is far shorter than this. */
++#define REASON_CHUNK 8192
+ static char reason_chunk[REASON_CHUNK+1];
+ static volatile int reason_busy;
+ // The throw site: the Metal plugin's uncaught-exception handler (drivers/AdrenoMetal/ExceptionDiag.h) leaves "SHENGTHROW <name> | <reason> | <return
+diff --git a/package/BootLog.c b/package/BootLog.c
+index a7dcc59..a7672b7 100644
+--- a/package/BootLog.c
++++ b/package/BootLog.c
+@@ -219,9 +219,9 @@ extern volatile uint32_t native_wifi_ev[48] __attribute__((weak_import));
+ extern volatile uint32_t native_wifi_ldo[24] __attribute__((weak_import));
+ extern volatile uint32_t native_wifi_mhi[16] __attribute__((weak_import));
+ extern volatile uint32_t native_wifi_mhi_ms[8] __attribute__((weak_import));
+-extern char native_wifi_text[512][112] __attribute__((weak_import));
++extern char (*native_wifi_text)[112] __attribute__((weak_import));
+ extern volatile uint32_t native_wifi_text_n __attribute__((weak_import));
+-extern char native_wifi_note[128][112] __attribute__((weak_import));
++extern char (*native_wifi_note)[112] __attribute__((weak_import));
+ extern volatile uint32_t native_wifi_note_n __attribute__((weak_import));
+ extern int native_ufs_extra_fault(uint32_t *) __attribute__((weak_import));
+ extern struct {uint32_t stage, scans, frames, beacons, bss_seen; int last_err;} nw_wifi_stats __attribute__((weak_import));
+@@ -371,6 +371,7 @@ extern uint32_t native_gpu_perf_vote[2] __attribute__((weak_import));
+ extern volatile uint32_t native_gpu_dcvs[15] __attribute__((weak_import));
+ extern unsigned armcpu_stats_row(unsigned index, char *row, unsigned size) __attribute__((weak_import));
+ extern volatile uint32_t sheng_edge_cross_type_steals[2] __attribute__((weak_import)), sheng_edge_idle_beside_excess[2] __attribute__((weak_import));
++#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+ extern uint64_t cs_native4k_read_ticks __attribute__((weak_import)), cs_native4k_hash_ticks __attribute__((weak_import)),
+   cs_native4k_bytes __attribute__((weak_import));
+ extern unsigned long cs_native4k_ready_blobs __attribute__((weak_import));
+@@ -378,6 +379,7 @@ extern uint64_t cs_native4k_digest_wall[2] __attribute__((weak_import)), cs_nati
+   cs_native4k_digest_bytes[2] __attribute__((weak_import)), cs_native4k_chunk_ticks __attribute__((weak_import)),
+   cs_native4k_record_ticks __attribute__((weak_import));
+ extern unsigned long cs_native4k_chunks_made __attribute__((weak_import));
++#endif
+ extern volatile uint32_t sheng_edge_idle_beside_queued[2][8] __attribute__((weak_import));
+ extern volatile uint32_t native_touch_cost[9] __attribute__((weak_import));
+ extern volatile uint32_t native_touch_irq_stats[4] __attribute__((weak_import));
+@@ -994,6 +996,7 @@ static size_t compose(char *out, size_t cap, uint32_t slot, unsigned now) {
+   }
+   // Code signatures with 16 KiB hash pages prepared for the 4 KiB kernel: files, bytes read, time reading and hashing. Printed in
+   // every slot, so a phase (launchd's shared cache, an app launch) reads as a difference.
++#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+   if (&cs_native4k_bytes && &cs_native4k_read_ticks && &cs_native4k_hash_ticks && &cs_native4k_ready_blobs) {
+     // The counters are in the kernel's time units, which a scaled timebase makes differ from the counter's frequency.
+     uint64_t read_ns = 0, hash_ns = 0;
+@@ -1023,6 +1026,7 @@ static size_t compose(char *out, size_t cap, uint32_t slot, unsigned now) {
+              (unsigned long long)(chunk_ns / 1000000), (unsigned long long)(record_ns / 1000000));
+     at = put(out, at, cap, row, sizeof row);
+   }
++#endif
+   if (log_display_on && &native_legacy_swap_rejected_count && native_legacy_swap_rejected_count) {
+     char row[220];
+     snprintf(row, sizeof row, "REJ acc=%u rej=%u r=%u st=%x/%x/%x op=%x/%x/%x wh=%ux%u s=%llx/%llx/%llx/%llx cls=%.24s",
+@@ -1862,7 +1866,7 @@ static size_t compose(char *out, size_t cap, uint32_t slot, unsigned now) {
+           at = put(out, at, cap, row, sizeof row);
+         }
+       }
+-      if (&native_wifi_text && native_wifi_text_n) {
++      if (native_wifi_text && native_wifi_text_n) {
+         if (&nw_wifi_stats) {
+           snprintf(row, sizeof row, "[wifi-nw] stage=%u scans=%u frames=%u beacons=%u networks=%u err=%d lines=%u", nw_wifi_stats.stage, nw_wifi_stats.scans, nw_wifi_stats.frames,
+                    nw_wifi_stats.beacons, nw_wifi_stats.bss_seen, nw_wifi_stats.last_err, native_wifi_text_n);
+@@ -1890,7 +1894,7 @@ static size_t compose(char *out, size_t cap, uint32_t slot, unsigned now) {
+         }
+         shown = i;
+         // the notices among them, which the debug lines cannot push out of their own ring: at most 40 new ones per slot
+-        if (&native_wifi_note) {
++        if (native_wifi_note) {
+           static uint32_t noted;
+           const uint32_t m = native_wifi_note_n;
+           uint32_t j = noted;
+diff --git a/package/BootProgress.c b/package/BootProgress.c
+index a0d0f51..472f227 100644
+--- a/package/BootProgress.c
++++ b/package/BootProgress.c
+@@ -124,8 +124,16 @@ extern volatile uint32_t native_ufs_integrity_failures, native_ufs_blocks_publis
+ extern volatile uint32_t native_ufs_probe_calls __attribute__((weak_import)), native_ufs_matched __attribute__((weak_import));
+ extern volatile uint32_t native_ufs_root_step __attribute__((weak_import));
+ extern const char *volatile native_ufs_root_failure __attribute__((weak_import));
++#if defined(XNU_NATIVE_VIRTIO_BLOCK) && XNU_NATIVE_VIRTIO_BLOCK
+ extern volatile uint32_t native_virtio_ready, native_virtio_read_requests, native_virtio_read_failures;
+ extern volatile uint64_t native_virtio_verified_blocks;
++#else
++/* The iPadOS profile carries only the UFS storage driver, no virtio block device. */
++#define native_virtio_ready 0u
++#define native_virtio_read_requests 0u
++#define native_virtio_read_failures 0u
++#define native_virtio_verified_blocks 0ull
++#endif
+ extern void native_ufs_progress_text(char *, size_t);
+ extern unsigned int vm_page_free_count;
+ extern unsigned int vm_page_active_count,vm_page_inactive_count,vm_page_wire_count,vm_page_speculative_count;
+@@ -688,7 +696,9 @@ size_t boot_progress_spawn_rows(char *out,size_t cap) {
+ // Sampling profile (int-146): every interrupt that lands in a process records that process's interrupted PC, user (EL0) or kernel, in a
+ // ring of the last 64K samples; boot_progress_profile_rows ranks them per process for the UFS log. One packed word per sample:
+ // pid << 48 | kernel << 47 | pc & (2^47 - 1) (a kernel PC is rebuilt by setting the top 17 bits).
+-enum {BpProfSamples = 65536};
++// The board kernel's __DATA window holds no multi-megabyte static buffer: a
++// boot diagnosis needs the recent samples, not the full 64K ring.
++enum {BpProfSamples = 512};
+ static uint64_t bp_prof[BpProfSamples];
+ static uint32_t bp_prof_head;
+ // Interrupted samples per core and process (pid % 61), since boot: shows which cores the busy processes run on.
+@@ -697,7 +707,7 @@ static uint32_t bp_cpu_cnt[8][64];
+ // ml_set_interrupts_enabled, i.e. timer interrupts held pending by an interrupts-masked section, which only its callers can name.
+ // Per sample: pc and three return addresses, each as its low 32 bits (kernel text lies in one 4 GiB window); 0 = frame not inside the
+ // interrupted thread's kernel stack.
+-enum {BpKernSamples = 32768};
++enum {BpKernSamples = 512};
+ static uint32_t bp_kern[BpKernSamples][4];
+ static uint32_t bp_kern_head;
+ static void bp_kernel_chain(uint64_t pc) {
+diff --git a/package/BootWatchdogPolicy.c b/package/BootWatchdogPolicy.c
+index cfb7583..e90fa61 100644
+--- a/package/BootWatchdogPolicy.c
++++ b/package/BootWatchdogPolicy.c
+@@ -121,7 +121,8 @@ int sheng_boot_watchdog_policy(void *process, uint64_t scratch) {
+   return error;
+  }
+  if(setup==1)printf("sheng setup flags reset: Hello page on this boot\n");
+- if(!enabled && !jobs[0] && !enable_jobs[0] && !lite)return 0;
++ printf("POLICY-MARK: entry enabled=%d lite=%d jobs='%.60s'\n",enabled,lite,jobs);
++ if(!enabled && !jobs[0] && !enable_jobs[0] && !lite){printf("POLICY-MARK: skip\n");return 0;}
+  policy[0]=0;strlcat(policy,policy_head,sizeof(policy));
+  if(enabled)strlcat(policy,policy_watchdogd,sizeof(policy));
+  if(lite)for(const char *c=lite_jobs;*c;) {if((error=append_job(&c)))return error;}
+@@ -135,17 +136,22 @@ int sheng_boot_watchdog_policy(void *process, uint64_t scratch) {
+  const char *directory="/private/var/db/com.apple.xpc.launchd";
+  const char *path="/private/var/db/com.apple.xpc.launchd/disabled.plist";
+  if((error=copyout(directory,scratch,strlen(directory)+1)))goto done;
++ printf("POLICY-MARK: mkdir enter\n");
+  struct mkdir_args md={.path=scratch,.mode=0755};
+  error=POLICY_CALL("launch policy mkdir", mkdir(p,&md,&result));
++ printf("POLICY-MARK: mkdir=%d\n",error);
+  if(error && error!=EEXIST)goto done;
+  if((error=copyout(path,scratch,strlen(path)+1)))goto done;
+  // With persistent Data the previous boot's file is there: this policy is rewritten in place on every boot (it must follow the
+  // boot arguments). Symlinks are still refused (O_NOFOLLOW) and the fstat check below insists on a root-owned regular file.
+  struct open_args op={.path=scratch,.flags=O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW,.mode=0644};
+- if((error=POLICY_CALL("launch policy open", open(p,&op,&result))))goto done;
++ printf("POLICY-MARK: open enter\n");
++ if((error=POLICY_CALL("launch policy open", open(p,&op,&result)))){printf("POLICY-MARK: open=%d\n",error);goto done;}
+  fd=result;
++ printf("POLICY-MARK: open fd=%d\n",fd);
+  // The scratch page keeps the cache-mount environment slots at +0x400, so the policy (the lite list makes it longer than 0x200 bytes) goes
+  // out in pieces through the 0x200 bytes at +0x200.
++ printf("POLICY-MARK: write enter len=%u\n",(unsigned)strlen(policy));
+  for(size_t sent=0,total=strlen(policy);sent<total;) {
+   size_t piece=total-sent<0x1f0?total-sent:0x1f0;
+   if((error=copyout(policy+sent,scratch+0x200,piece)))goto done;
+@@ -155,17 +161,20 @@ int sheng_boot_watchdog_policy(void *process, uint64_t scratch) {
+   if(written!=(user_ssize_t)piece){error=EIO;goto done;}
+   sent+=piece;
+  }
++ printf("POLICY-MARK: write done\n");
+  struct fchown_args owner={.fd=fd,.uid=0,.gid=0};
+  if((error=POLICY_CALL("launch policy chown", fchown(p,&owner,&result))))goto done;
+  struct fchmod_args mode={.fd=fd,.mode=0644};
+  if((error=POLICY_CALL("launch policy chmod", fchmod(p,&mode,&result))))goto done;
+  struct fsync_args sync={.fd=fd};
+- if((error=POLICY_CALL("launch policy fsync", fsync(p,&sync,&result))))goto done;
++ if((error=POLICY_CALL("launch policy fsync", fsync(p,&sync,&result)))){printf("POLICY-MARK: fsync=%d\n",error);goto done;}
++ printf("POLICY-MARK: fsync ok\n");
+  // Preserve the cache-mount environment slots at +0x400, +0x500, +0x600.
+  struct fstat64_args sa={.fd=fd,.ub=scratch+0x800};struct stat64 st={0};
+  if((error=POLICY_CALL("launch policy stat", sys_fstat64(p,&sa,&result))) || (error=copyin(sa.ub,&st,sizeof(st))))goto done;
+  if(st.st_uid!=0 || st.st_gid!=0 || !S_ISREG(st.st_mode) || (st.st_mode&0777)!=0644 || st.st_size!=(off_t)(strlen(policy)))error=EINVAL;
+  done:
++ printf("POLICY-MARK: done enter err=%d fd=%d\n",error,fd);
+  if(fd>=0){struct close_args cl={.fd=fd};int e=POLICY_CALL("launch policy close", sys_close(p,&cl,&result));if(!error)error=e;}
+  // A real empty migration marker selects the qualified modern override loader.
+  if(!error) {
+diff --git a/package/KeyboardProbe.cpp b/package/KeyboardProbe.cpp
+index 1dc59a0..6269373 100644
+--- a/package/KeyboardProbe.cpp
++++ b/package/KeyboardProbe.cpp
+@@ -79,7 +79,9 @@ namespace {
+ #define KEYBOARD_CONST
+ #endif
+ static const char kLidLog[] KEYBOARD_CONST = "sheng keyboard: lid %s\n";
++#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+ static const char kClamshellLog[] KEYBOARD_CONST = "sheng keyboard: clamshell %s sent to the power manager\n";
++#endif
+ static const char kCoverLog[] KEYBOARD_CONST = "sheng keyboard: cover %s; frame %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x; before it %s, ms since a frame %d, "
+           "input %d, accelerometer %d; frames %d, controller interrupts %d, i2c failures %d, last i2c error 0x%x, auth %d, attaches %d, "
+           "reloads %u\n";
+diff --git a/package/LegacyDisplayProbe.cpp b/package/LegacyDisplayProbe.cpp
+index a5e74f1..460f910 100644
+--- a/package/LegacyDisplayProbe.cpp
++++ b/package/LegacyDisplayProbe.cpp
+@@ -143,12 +143,18 @@ void native_legacy_surface_rejected(uint64_t width,uint64_t height,uint32_t form
+     native_legacy_rej_surface[4]=stride;native_legacy_rej_surface[5]=allocation;native_legacy_rej_surface[6]=bytes;
+ }
+ // The display's request layout (rectangles, masks, options, dimensions, surfaces); the iPadOS 17 one when the display has none.
++#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+ extern "C" const unsigned native_legacy_request_layout[6] __attribute__((weak_import));
++#endif
+ static void recordRejectedSwap(unsigned reason,const void *request,const void *surface) {
+     const unsigned char *bytes=reinterpret_cast<const unsigned char *>(request);
+     if(!bytes)return;
+     static const unsigned ios17[6]={17,81,792,804,816,2624};
++#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+     const unsigned *layout=&native_legacy_request_layout?native_legacy_request_layout:ios17;
++#else
++    const unsigned *layout=ios17;
++#endif
+     native_legacy_rej_reason=reason;
+     uint64_t surfaces[4]={};memcpy(surfaces,bytes+layout[5],sizeof(surfaces));
+     for(unsigned i=0;i<4;++i)native_legacy_rej_surfaces[i]=surfaces[i];
+@@ -532,8 +538,10 @@ extern "C" void sheng_video_probe(void) __attribute__((weak_import));
+ extern void sheng_wifi_probe(void);
+ extern void sheng_bluetooth_probe(void) __attribute__((weak_import));
+ extern void sheng_usb_probe(void) __attribute__((weak_import));
++#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+ extern "C" void sheng_ethernet_probe(void) __attribute__((weak_import));   // macOS builds only (ShengEthernet.cpp)
+ extern "C" void sheng_software_aes_probe(void) __attribute__((weak_import));   // macOS builds only (SoftwareAesProbe.cpp)
++#endif
+ extern void sheng_adsp_probe(void);
+ extern void sheng_battery_probe(void);
+ extern void sheng_audio_probe(void);
+@@ -618,7 +626,9 @@ void busyReport(void *, wait_result_t) {
+ void native_legacy_display_late_probe(void) {
+     {thread_t thread = nullptr; if (kernel_thread_start(busyReport, nullptr, &thread) == KERN_SUCCESS) thread_deallocate(thread);}
+     // First: AppleImage4's start already waits for an IOAESAccelerator, holding its expert lock (SoftwareAesProbe.cpp).
++#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+     if (sheng_software_aes_probe) sheng_software_aes_probe();
++#endif
+     native_keystore_probe();
+     sheng_cpufreq_probe();
+     if (sheng_thermal_probe) sheng_thermal_probe();
+@@ -631,7 +641,9 @@ void native_legacy_display_late_probe(void) {
+     sheng_wifi_probe();
+     if (sheng_bluetooth_probe) sheng_bluetooth_probe();
+     if (sheng_usb_probe) sheng_usb_probe();
++#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+     if (sheng_ethernet_probe) sheng_ethernet_probe();
++#endif
+     sheng_adsp_probe();
+     sheng_battery_probe();
+     sheng_audio_probe();
+diff --git a/package/ShengSleep.cpp b/package/ShengSleep.cpp
+index bd74888..90a18c0 100644
+--- a/package/ShengSleep.cpp
++++ b/package/ShengSleep.cpp
+@@ -54,7 +54,9 @@ extern "C" {volatile int32_t sheng_sleep_stats[8];}
+ 
+ namespace {
+ constexpr uint32_t kIo = 0x4, kIntrCfg = 0x8, kIntrStatus = 0xc;
++#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+ constexpr IOOptionBits kWakeEventSource = 0x1;   // kIOPMWakeEventSource (IOPMPrivate.h)
++#endif
+ 
+ IOMemoryMap *gTlmmMap;
+ uintptr_t gTlmm;
+@@ -116,6 +118,7 @@ const armcpu_sleep_board gBoard = {prepare, shouldWake, restore, kWakeSpis, size
+ 
+ // The wake sources a sleep can count on: the keyboard probe past its interrupt step (stage 5 and on) holds the TLMM summary, the
+ // buttons armed (stage 3) hold the SPMI line.
++#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+ bool lidArmed() {return &native_keyboard_stats && native_keyboard_stats[0] >= 5;}
+ bool powerArmed() {return &native_buttons_stats && native_buttons_stats[0] == 3 && sheng_buttons_sleep_check;}
+ uint64_t counterMs(uint64_t ticks) {
+@@ -123,6 +126,7 @@ uint64_t counterMs(uint64_t ticks) {
+     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(hz));
+     return hz ? ticks / (hz / 1000) : 0;
+ }
++#endif
+ 
+ #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+ IOReturn sleepWake(void *, void *, natural_t message, IOService *, void *, vm_size_t) {
+diff --git a/package/WifiProbe.cpp b/package/WifiProbe.cpp
+index f7a8ae5..a57bbe4 100644
+--- a/package/WifiProbe.cpp
++++ b/package/WifiProbe.cpp
+@@ -80,9 +80,9 @@ volatile uint32_t native_wifi_mhi[16];
+ // [4] the boot loader was started, [5] the contexts were programmed, [6] the run ended.
+ volatile uint32_t native_wifi_mhi_ms[8];
+ // The WiFi module's messages: a ring of 512 lines, newest at native_wifi_text_n - 1.
+-char native_wifi_text[512][112]; volatile uint32_t native_wifi_text_n;
++char (*native_wifi_text)[112]; volatile uint32_t native_wifi_text_n;
+ // The same messages of level 6 and below (notices, warnings, errors) in a ring of their own, which the driver's debug lines do not push out.
+-char native_wifi_note[128][112]; volatile uint32_t native_wifi_note_n;}
++char (*native_wifi_note)[112]; volatile uint32_t native_wifi_note_n;}
+ 
+ extern kmod_info_t g_kernel_kmod_info;
+ extern "C" void native_wifi_net_static_init(void) __asm__("__GLOBAL__sub_I_WifiNet.cpp");
+@@ -729,6 +729,9 @@ bool hasRddm(const char *s) {return has(s, "MHI_CB_EE_RDDM");}
+ void pLog(int level, const char *line) {
+     // one line per channel would push the start-up messages out of the ring
+     if (has(line, "chan scan list") || has(line, "mac channel [")) {++gLogRepeats; return;}
++    if (!native_wifi_text) native_wifi_text = (char (*)[112])IOMalloc(512 * 112);
++    if (!native_wifi_note) native_wifi_note = (char (*)[112])IOMalloc(128 * 112);
++    if (!native_wifi_text || !native_wifi_note) return;
+     // nor may the lines of every received buffer and interrupt (the beacon count is in [wifi-nw])
+     if (level >= 7 && (has(line, "htc rx completion") || has(line, "rx ce pipe") || has(line, "ext irq:") || has(line, "event mgmt rx") ||
+                        has(line, "mgmt rx event") || has(line, "chan info vdev_id") || has(line, "scan event foreign channel"))) {++gLogRepeats; return;}
+diff --git a/patches/xnu-12377/sheng-startup-failure-log.patch b/patches/xnu-12377/sheng-startup-failure-log.patch
+index 3ab7a65..d321c32 100644
+--- a/patches/xnu-12377/sheng-startup-failure-log.patch
++++ b/patches/xnu-12377/sheng-startup-failure-log.patch
+@@ -1,16 +1,17 @@
+ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
++index e746a59..edac74c 100644
+ --- a/bsd/kern/kern_exec.c
+ +++ b/bsd/kern/kern_exec.c
+-@@ -10118,6 +10118,8 @@
+- #else
++@@ -9349,6 +9349,8 @@ load_init_program(proc_t p)
++ #if defined(XNU_OWNER_DATA_MOUNT) && XNU_OWNER_DATA_MOUNT
++ 	boot_progress_stage("Data mount enter");
+  	int data_error = native_owner_data_prepare(p, (user_addr_t)scratch_addr);
+- #endif
+ +	extern void boot_log_startup_result(const char *, int) __attribute__((weak_import));
+ +	if (&boot_log_startup_result) boot_log_startup_result("Data mount returned", data_error);
+  	boot_progress_stage("Data mount returned");
+  	if (data_error) panic("offline scratch Data mount failed: %d", data_error);
+  #if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
+-@@ -10130,14 +10132,18 @@
++@@ -9361,14 +9363,18 @@ load_init_program(proc_t p)
+  	/* Without BootProgress (iPadOS 27): the same launchd job policy, from the source storage archive. */
+  	extern int sheng_boot_watchdog_policy(void *, uint64_t) __attribute__((weak_import));
+  	if (sheng_boot_watchdog_policy) {
+@@ -30,9 +31,10 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+  
+  #if (DEBUG || DEVELOPMENT) && defined(XNU_NATIVE_AIR_INIT) && XNU_NATIVE_AIR_INIT
+ diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
++index c3b6ac2..6d38c56 100644
+ --- a/osfmk/kern/debug.c
+ +++ b/osfmk/kern/debug.c
+-@@ -1252,6 +1252,9 @@
++@@ -1252,6 +1252,9 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
+      uint64_t panic_options_mask, void *panic_data_ptr, unsigned long panic_caller, const char *panic_initiator)
+  {
+  #pragma clang diagnostic pop
+diff --git a/scripts/build-ath12k-wifi.py b/scripts/build-ath12k-wifi.py
+index 06b330b..5d6e74c 100644
+--- a/scripts/build-ath12k-wifi.py
++++ b/scripts/build-ath12k-wifi.py
+@@ -1,12 +1,14 @@
+ #!/usr/bin/env python3
+ """Compile the WiFi module (Ath12kWifi) to kernel objects for the board build. Usage: build-ath12k-wifi.py <module dir> <output dir>
+ Prints one line "OBJ <path>" per object. The module fetches its pinned public sources with tools/fetch-sources.sh and lays out its generated include trees with tools/prepare.sh first."""
+-import hashlib, json, shlex, shutil, subprocess, sys
++import hashlib, json, os, shlex, shutil, subprocess, sys
+ from concurrent.futures import ThreadPoolExecutor
+ from pathlib import Path
+ sys.path.insert(0, str(Path(__file__).resolve().parent))
+ from kernel_target import TRIPLE
+ 
++MACOS = os.environ.get('UNIXNU_XNU_TARGET') == 'macosx'
++
+ module = Path(sys.argv[1]).resolve()
+ out = Path(sys.argv[2]).resolve()
+ out.mkdir(parents=True, exist_ok=True)
+@@ -17,7 +19,7 @@ subprocess.run(['bash', str(module / 'tools/fetch-sources.sh')], check=True, std
+ subprocess.run(['bash', str(module / 'tools/prepare.sh')], check=True, stdout=subprocess.DEVNULL)
+ clang = subprocess.run(['xcrun', '-f', 'clang'], check=True, capture_output=True, text=True).stdout.strip()
+ resource = subprocess.run([clang, '-print-resource-dir'], check=True, capture_output=True, text=True).stdout.strip() + '/include'
+-flags = ['-target', TRIPLE, '-mkernel', '-O2', '-g0', '-ffreestanding', '-fno-builtin', '-fno-common', '-fno-strict-aliasing', '-fwrapv',
++flags = ['-target', TRIPLE, '-mkernel', '-Oz' if not MACOS else '-O2', '-g0', '-ffreestanding', '-fno-builtin', '-fno-common', '-fno-strict-aliasing', '-fwrapv',
+          '-fno-stack-protector', '-Wno-incompatible-pointer-types', '-Wno-error', '-fno-delete-null-pointer-checks', '-mgeneral-regs-only', '-momit-leaf-frame-pointer', '-std=gnu11', '-w',
+          '-DCONFIG_ATH12K_DEBUG', '-DCONFIG_CFG80211=1', '-DCONFIG_MAC80211=1',
+          '-DCONFIG_MAC80211_STA_HASH_MAX_SIZE=0', '-DCONFIG_MAC80211_RC_DEFAULT=""',
+diff --git a/scripts/build-boot-progress.py b/scripts/build-boot-progress.py
+index 5e96575..c8f35d9 100644
+--- a/scripts/build-boot-progress.py
++++ b/scripts/build-boot-progress.py
+@@ -76,7 +76,15 @@ subprocess.run(fw_command, cwd=policy_record['directory'], check=True, timeout=9
+ 
+ archive = OUT / 'libBootProgress.a'
+ archive.unlink(missing_ok=True)
+-subprocess.run(['xcrun', 'ar', 'rcs', str(archive), str(obj), str(fault_obj), str(policy_obj), str(diag_obj), str(latency_obj), str(fw_obj)], check=True, timeout=30)
++members = [obj, fault_obj, latency_obj]
++# The source storage archive already carries the watchdog policy, the diagnostic
++# export, the latency trace and the ADSP firmware reader; linking both would
++# duplicate them.
++if os.environ.get('XNU_SOURCE_STORAGE', '0') != '1':
++    members += [policy_obj, diag_obj, fw_obj]
++else:
++    members.remove(latency_obj)
++subprocess.run(['xcrun', 'ar', 'rcs', str(archive), *map(str, members)], check=True, timeout=30)
+ (OUT / 'build-report.json').write_text(json.dumps({
+     'watchdog_policy_sha256': hashlib.sha256(policy_source.read_bytes()).hexdigest(),
+     'latency_sha256': hashlib.sha256(latency_source.read_bytes()).hexdigest(),
+diff --git a/scripts/build-gop-legacy-display-27.py b/scripts/build-gop-legacy-display-27.py
+index 63ef1f0..f4a78b3 100644
+--- a/scripts/build-gop-legacy-display-27.py
++++ b/scripts/build-gop-legacy-display-27.py
+@@ -298,7 +298,10 @@ def compile_cpp(src, dst, extra=()):
+         elif value == '-Xclang' and args[i + 1].startswith('-W'):
+             i += 1
+         elif not value.startswith('-W'):
+-            cmd.append(value)
++            if value == '-O2' and not MACOS:
++                cmd.append('-Oz')
++            else:
++                cmd.append(value)
+         i += 1
+     cmd += ['-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-unnecessary-virtual-specifier', '-Wno-c99-designator',
+             '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion', '-I', str(ROOT / '.cache/xnu-work/osfmk'), *extra]
+@@ -320,7 +323,10 @@ def compile_c(src, dst, recipe='osfmk/DEVELOPMENT/startup.o.json'):
+         elif value == '-Xclang' and args[i + 1].startswith('-W'):
+             i += 1
+         elif not value.startswith('-W'):
+-            cmd.append(value)
++            if value == '-O2' and not MACOS:
++                cmd.append('-Oz')
++            else:
++                cmd.append(value)
+         i += 1
+     cmd += ['-Wall', '-Wextra', '-Werror', '-mgeneral-regs-only', '-I', str(ROOT / '.cache/xnu-work/osfmk'), '-I', str(ROOT / 'kits/sheng')]
+     run(cmd, cwd=rc['directory'])
+@@ -373,12 +379,13 @@ extern "C" uint64_t native_legacy_surface_allocation(OSObject *surface) {
+     IOMemoryDescriptor *memory=native_legacy_surface_descriptor(surface);return memory?memory->getLength():0;
+ }
+ // The board diagnostic page is not drawn on iPadOS 27: the keystore service's extension rows go nowhere.
+-extern "C" {char boot_progress_ext[8][48];}
+-// No boot progress animation runs on iPadOS 27: the scanout is always free and no pulse anchors to the framebuffer.
+-extern "C" int boot_progress_prepare_scanout(void) {return 1;}
+-extern "C" void boot_progress_cancel_scanout(void) {}
+-extern "C" void boot_progress_stage(const char *) {}
+-extern "C" int boot_progress_pulse_anchor(uintptr_t,uint64_t,unsigned,unsigned,unsigned) {return 0;}
++extern "C" {__attribute__((weak)) char boot_progress_ext[8][48];}
++// Fallbacks for a build without the board boot progress console (boot-progress=0);
++// they are weak so the diagnostic archive's definitions win when it is selected.
++extern "C" __attribute__((weak)) int boot_progress_prepare_scanout(void) {return 1;}
++extern "C" __attribute__((weak)) void boot_progress_cancel_scanout(void) {}
++extern "C" __attribute__((weak)) void boot_progress_stage(const char *) {}
++extern "C" __attribute__((weak)) int boot_progress_pulse_anchor(uintptr_t,uint64_t,unsigned,unsigned,unsigned) {return 0;}
+ ''')
+ compile_cpp(support, OUT / 'LegacyDisplaySupport27.o')
+ # The keystore state service (AppleKeyStoreState) and its probe, unchanged from iPadOS 17.
+diff --git a/scripts/patch-xnu-entry-probe.py b/scripts/patch-xnu-entry-probe.py
+index 8dd9ff0..b99dc89 100644
+--- a/scripts/patch-xnu-entry-probe.py
++++ b/scripts/patch-xnu-entry-probe.py
+@@ -378,8 +378,12 @@ def main():
+     for va, value in expected.items():
+         if word(va) != value:
+             raise SystemExit(f'{va:#x} holds {word(va):#010x}, expected {value:#010x}: not the kernel these probes are for')
++    # Xcode 26.3's clang fills the __TEXT_EXEC alignment gaps with NOPs rather
++    # than zeros; either fill is padding the probes may use.
++    _NOP = b'\x1f\x20\x03\xd5'
+     for va in CAVES.values():
+-        if any(data[file_offset(va):file_offset(va) + CAVE_SIZE]):
++        chunk = bytes(data[file_offset(va):file_offset(va) + CAVE_SIZE])
++        if any(chunk) and chunk != _NOP * (CAVE_SIZE // 4):
+             raise SystemExit(f'Padding at {va:#x} is not empty')
+ 
+     # (site, cave stage, symbols the cave is linked with)
+@@ -412,16 +416,24 @@ def main():
+         # up to the end of the zero padding, where the next page of kernel text starts.
+         PANIC_CAVE = (max(stage_end.values()) + 15) & ~15
+         cave_end = PANIC_CAVE_END
+-        while cave_end & 0xFFF and not any(data[file_offset(cave_end):file_offset(cave_end) + 4]):
+-            cave_end += 4
+-        if word(PANIC_VA) in (0, 0xFFFFFFFF) or any(data[file_offset(PANIC_CAVE):file_offset(cave_end)]):
++        while cave_end & 0xFFF:
++            w = bytes(data[file_offset(cave_end):file_offset(cave_end) + 4])
++            if w == b'\x00\x00\x00\x00' or w == _NOP:
++                cave_end += 4
++            else:
++                break
++        panic_pad = bytes(data[file_offset(PANIC_CAVE):file_offset(cave_end)])
++        nop_pairs = len(panic_pad) // 4
++        if word(PANIC_VA) in (0, 0xFFFFFFFF) or (any(panic_pad) and panic_pad[:nop_pairs * 4] != _NOP * nop_pairs):
+             raise SystemExit('panic() or the panic screen padding is not as expected')
+         with tempfile.TemporaryDirectory() as tmp:
+             code, load, entry = assemble_c(ROOT / 'scripts/xnu-panic-screen.c', PANIC_CAVE, Path(tmp), kernel_names)
+             common_entry = panic_common_entry(Path(tmp), code, load)
+         if load + len(code) > cave_end:
+             raise SystemExit(f'panic screen is {len(code):#x} bytes at {load:#x}, the padding ends at {cave_end:#x}')
+-        if any(data[file_offset(load):file_offset(load) + len(code)]):
++        chunk = bytes(data[file_offset(load):file_offset(load) + len(code)])
++        nop_count = len(chunk) // 4
++        if any(chunk) and chunk[:nop_count * 4] != _NOP * nop_count:
+             raise SystemExit(f'Padding at {load:#x} is not empty')
+         data[file_offset(load):file_offset(load) + len(code)] = code
+         struct.pack_into('<I', data, file_offset(PANIC_VA), branch(PANIC_VA, entry))

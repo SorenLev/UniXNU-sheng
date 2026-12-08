@@ -1,0 +1,58 @@
+diff --git a/Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/MemoryMapLib.c b/Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/MemoryMapLib.c
+index 8ace77b..7c59281 100644
+--- a/Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/MemoryMapLib.c
++++ b/Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/MemoryMapLib.c
+@@ -211,32 +211,49 @@ ShengPrepareMemoryMap (IN CONST VOID *Fdt)
+   INT32 Root, Memory, Res, Length, Mpss;
+   CONST VOID *Value;
+   BOOLEAN MpssDisabled;
++  UINT32 DdrSize;
++  UINT64 HighLimit, HighBankEnd;
++  UINTN Kept;
+ 
+   mPreparedCount = 0;
+   if (Fdt == NULL || ((UINTN)Fdt & 3) || FdtCheckHeader (Fdt) != 0) { return; }
+   Root = FdtPathOffset (Fdt, "/");
+   Memory = FdtPathOffset (Fdt, "/memory");
+   Res = FdtPathOffset (Fdt, "/reserved-memory");
+-  // These corrections are qualified against the 8 GiB sheng layout only.
++  // The corrections cover the 8 GiB and 12 GiB sheng layouts. The 12 GiB unit adds a
++  // 0x980000000+0x180000000 bank; SEC maps only up to 0xa00000000, so the part above
++  // that limit is dropped from the free list below.
+   if (Root < 0 || Memory < 0 || Res < 0 ||
+       !ShengTwoCells (Fdt, Root, "#address-cells") || !ShengTwoCells (Fdt, Root, "#size-cells") ||
+       !ShengTwoCells (Fdt, Res, "#address-cells") || !ShengTwoCells (Fdt, Res, "#size-cells")) { return; }
+   Value = FdtGetProp (Fdt, Memory, "ddr_size", &Length);
+-  if (Value == NULL || Length != 4 || Fdt32ToCpu (ReadUnaligned32 (Value)) != 8 ||
++  DdrSize = (Value != NULL && Length == 4) ? Fdt32ToCpu (ReadUnaligned32 (Value)) : 0;
++  if ((DdrSize != 8 && DdrSize != 12) ||
+       !ShengEnabled (Fdt, Memory) || !ShengRanges (Fdt, Memory, Free, &FreeCount) ||
+       FreeCount == 0 || !ShengInitrd (Fdt, &Inputs[0])) { return; }
++  HighLimit = DdrSize == 12 ? 0xb00000000ULL : 0xa00000000ULL;
++  HighBankEnd = DdrSize == 12 ? 0x980000000ULL : 0xa00000000ULL;
+   BOOLEAN HasHighBank = FALSE;
+   for (UINTN I = 0; I < FreeCount; I++) {
+     UINT64 Base = Free[I].Base;
+     UINT64 End = Free[I].End;
+     if (!((Base >= 0x80000000ULL && End <= 0x100000000ULL) ||
+-          (Base >= 0x880000000ULL && End <= 0xa00000000ULL))) { return; }
+-    if (Base == 0x8c0000000ULL && End == 0xa00000000ULL) { HasHighBank = TRUE; }
++          (Base >= 0x880000000ULL && End <= HighLimit))) { return; }
++    if (Base == 0x8c0000000ULL && End == HighBankEnd) { HasHighBank = TRUE; }
+     for (UINTN J = 0; J < I; J++) {
+       if (Base < Free[J].End && End > Free[J].Base) { return; }
+     }
+   }
+   if (!HasHighBank) { return; }
++  // SEC maps only up to 0xa00000000. The 12 GiB unit's bank above that limit is
++  // clipped out of the free list so no HOB describes memory outside the mapping.
++  Kept = 0;
++  for (UINTN I = 0; I < FreeCount; I++) {
++    if (Free[I].Base >= 0xa00000000ULL) { continue; }
++    if (Free[I].End > 0xa00000000ULL) { Free[I].End = 0xa00000000ULL; }
++    Free[Kept++] = Free[I];
++  }
++  FreeCount = Kept;
+   for (INT32 Node = FdtFirstSubnode (Fdt, Res); Node >= 0; Node = FdtNextSubnode (Fdt, Node)) {
+     if (ShengEnabled (Fdt, Node) && !ShengRanges (Fdt, Node, Reserved, &ReservedCount)) { return; }
+   }

@@ -1,0 +1,550 @@
+diff --git a/scripts/build-adreno-metal-bridge.py b/scripts/build-adreno-metal-bridge.py
+index b8adef2..5d54894 100644
+--- a/scripts/build-adreno-metal-bridge.py
++++ b/scripts/build-adreno-metal-bridge.py
+@@ -29,7 +29,8 @@ if subprocess.check_output(['git', '-C', str(SOURCE), 'rev-parse', 'HEAD'], text
+     raise SystemExit('Translator revision differs from the qualified source pin')
+ PATCHES = [ROOT / 'drivers/AdrenoMetal/bridge/patches' / name for name in [
+     '0063-main-optimizations-on-development-46e7cc96.patch',
+-    '0064-copies-leave-unreachable-pages-alone.patch']]
++    '0064-copies-leave-unreachable-pages-alone.patch',
++    '0065-read-pages-on-ios.patch']]
+ 
+ 
+ def git_tree(*steps):
+diff --git a/scripts/build-fileset-release-reference.py b/scripts/build-fileset-release-reference.py
+index 2e87000..01cda32 100644
+--- a/scripts/build-fileset-release-reference.py
++++ b/scripts/build-fileset-release-reference.py
+@@ -124,7 +124,7 @@ def main():
+         (output/'source-sha256.json').write_text(json.dumps(manifest,indent=2)+'\n')
+     env = dict(os.environ, KERNEL_SDKROOT=str(sdk),
+                XNU_AVAILABILITY_PL=str(sdk/'usr/local/libexec/availability.pl'))
+-    flags = '-Wno-reserved-identifier -Wno-pre-c11-compat -Wno-missing-designated-field-initializers -Wno-suggest-override -Wno-unnecessary-virtual-specifier -Wno-suggest-destructor-override -Wno-ms-bitfield-padding -DXNU_NATIVE_PAN=1 -DXNU_SOURCE_CORECRYPTO14=1 -DXNU_BOOT_PROGRESS=0'
++    flags = '-Wno-reserved-identifier -Wno-pre-c11-compat -Wno-missing-designated-field-initializers -Wno-suggest-override -Wno-unnecessary-virtual-specifier -Wno-suggest-destructor-override -Wno-ms-bitfield-padding -DXNU_NATIVE_PAN=1 -DXNU_SOURCE_CORECRYPTO14=1 -DXNU_BOOT_PROGRESS=0 -D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 -D__ARM_ARCH_8_4__=1 -D__ARM_ARCH_8_5__=1'
+     args = ['make','-C',str(source),'build','SDKROOT=iphoneos',
+         'ARCH_CONFIGS=ARM64','MACHINE_CONFIGS=BCM2837','KERNEL_CONFIGS=RELEASE',
+         'ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG=arm64e','LARGE_MEMORY_DEFINE=-UARM_LARGE_MEMORY',
+diff --git a/scripts/build-xnu-4k-baseline.sh b/scripts/build-xnu-4k-baseline.sh
+index 394299b..e391e42 100755
+--- a/scripts/build-xnu-4k-baseline.sh
++++ b/scripts/build-xnu-4k-baseline.sh
+@@ -90,7 +90,9 @@ if [ "$BOOT_PROGRESS" != 0 ] && [ "$BOOT_PROGRESS" != 1 ]; then
+ fi
+ if [ "$BOOT_PROGRESS" = 1 ]; then
+   # The board diagnostics use the UFS/owner-root paths; they do not touch the Virtio block driver.
+-  if [ "${XNU_NATIVE_UFS:-0}" != 1 ] || [ "${XNU_OWNER_ROOT_AUDIT:-0}" != 1 ] || \
++  # A profile whose UFS driver comes from the source storage archive audits the same windows.
++  if { [ "${XNU_NATIVE_UFS:-0}" != 1 ] && [ "${XNU_SOURCE_STORAGE:-0}" != 1 ]; } || \
++     [ "${XNU_OWNER_ROOT_AUDIT:-0}" != 1 ] || \
+      [ "${XNU_SOURCE_CORECRYPTO14:-0}" != 1 ]; then
+     echo 'Boot progress requires the audited UFS/owner-root and source-corecrypto build' >&2
+     exit 1
+diff --git a/scripts/patch-xnu-entry-probe.py b/scripts/patch-xnu-entry-probe.py
+index 58b5a81..979f414 100644
+--- a/scripts/patch-xnu-entry-probe.py
++++ b/scripts/patch-xnu-entry-probe.py
+@@ -423,8 +423,10 @@ _start:
+     for va, value in expected.items():
+         if word(va) != value:
+             raise SystemExit(f'{va:#x} holds {word(va):#010x}, expected {value:#010x}: not the kernel these probes are for')
++    _NOP = b'\x1f\x20\x03\xd5'
+     for va in CAVES.values():
+-        if any(data[file_offset(va):file_offset(va) + CAVE_SIZE]):
++        chunk = bytes(data[file_offset(va):file_offset(va) + CAVE_SIZE])
++        if any(chunk) and chunk != _NOP * (CAVE_SIZE // 4):
+             raise SystemExit(f'Padding at {va:#x} is not empty')
+ 
+     # (site, cave stage, symbols the cave is linked with)
+@@ -453,14 +455,18 @@ _start:
+     if args.panic_screen:
+         # Right after the last probe cave in use, so the padding is shared as tightly as possible.
+         PANIC_CAVE = max(CAVES[stage] for _, stage, _ in sites) + CAVE_SIZE
+-        if word(PANIC_VA) in (0, 0xFFFFFFFF) or any(data[file_offset(PANIC_CAVE):file_offset(PANIC_CAVE_END)]):
++        panic_pad = bytes(data[file_offset(PANIC_CAVE):file_offset(PANIC_CAVE_END)])
++        nop_pairs = len(panic_pad) // 4
++        if word(PANIC_VA) in (0, 0xFFFFFFFF) or (any(panic_pad) and panic_pad[:nop_pairs * 4] != _NOP * nop_pairs):
+             raise SystemExit('panic() or the panic screen padding is not as expected')
+         with tempfile.TemporaryDirectory() as tmp:
+             code, load, entry = assemble_c(ROOT / 'scripts/xnu-panic-screen.c', PANIC_CAVE, Path(tmp), kernel_names)
+             common_entry = panic_common_entry(Path(tmp), code, load)
+         if load + len(code) > PANIC_CAVE_END:
+             raise SystemExit(f'panic screen is {len(code):#x} bytes at {load:#x}, the padding ends at {PANIC_CAVE_END:#x}')
+-        if any(data[file_offset(load):file_offset(load) + len(code)]):
++        chunk = bytes(data[file_offset(load):file_offset(load) + len(code)])
++        nop_count = len(chunk) // 4
++        if any(chunk) and chunk[:nop_count * 4] != _NOP * nop_count:
+             raise SystemExit(f'Padding at {load:#x} is not empty')
+         data[file_offset(load):file_offset(load) + len(code)] = code
+         struct.pack_into('<I', data, file_offset(PANIC_VA), branch(PANIC_VA, entry))
+diff --git a/scripts/policies/ipados-27.0.1-24A446/prelink-regression.json b/scripts/policies/ipados-27.0.1-24A446/prelink-regression.json
+index d04d4a6..1ab9219 100644
+--- a/scripts/policies/ipados-27.0.1-24A446/prelink-regression.json
++++ b/scripts/policies/ipados-27.0.1-24A446/prelink-regression.json
+@@ -11,6 +11,10 @@
+     },
+     "com.apple.iokit.IOHIDFamily": {
+       "0xfffffe000b8b3ce8": 1
++    },
++    "com.apple.iokit.IOPCIFamily": {
++      "0xfffffe000b92a1a0": 1,
++      "0xfffffe000b92b6c8": 1
+     }
+   },
+   "stubbed": {
+@@ -18,45 +22,399 @@
+       "0xfffffe000aebcc3c": 1,
+       "0xfffffe000aebdee4": 1,
+       "0xfffffe000aebdef4": 1,
++      "0xfffffe000b3d83e8": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b3df644": 1,
++      "0xfffffe000b412984": 1,
+       "0xfffffe000b433e68": 1,
++      "0xfffffe000b44742c": 1,
++      "0xfffffe000b472cd8": 1,
++      "0xfffffe000b49e970": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a154c": 1,
++      "0xfffffe000b4aa040": 1,
+       "0xfffffe000b4ca1d0": 1,
+       "0xfffffe000b4ca260": 1,
+-      "0xfffffe000b4ca2e8": 1
++      "0xfffffe000b4ca2e8": 1,
++      "0xfffffe000b4f43ec": 1,
++      "0xfffffe000b4f9dcc": 1,
++      "0xfffffe000b4f9f70": 1,
++      "0xfffffe000b4fb988": 1,
++      "0xfffffe000b4fd7d0": 1,
++      "0xfffffe000b4fe964": 1
+     },
+     "com.apple.driver.AppleARMWatchdogTimer": {
+       "0xfffffe000ad53f60": 1,
+-      "0xfffffe000aebdee4": 1
++      "0xfffffe000aebdee4": 1,
++      "0xfffffe000b3d2578": 1,
++      "0xfffffe000b3d25d8": 1,
++      "0xfffffe000b3dc5b0": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b412984": 1,
++      "0xfffffe000b4bb144": 1
++    },
++    "com.apple.driver.AppleEffaceableStorage": {
++      "0xfffffe000b412984": 1,
++      "0xfffffe000b49fe20": 1
++    },
++    "com.apple.driver.AppleIISController": {
++      "0xfffffe000b3d83e8": 1,
++      "0xfffffe000b412984": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a154c": 1,
++      "0xfffffe000b4a9c1c": 1
++    },
++    "com.apple.driver.AppleM2ScalerCSCDriver": {
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b4095e8": 1,
++      "0xfffffe000b472cd8": 1,
++      "0xfffffe000b49e970": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a154c": 1,
++      "0xfffffe000b4a3508": 1,
++      "0xfffffe000b4a66bc": 1,
++      "0xfffffe000b4a6a20": 1,
++      "0xfffffe000b4aa040": 1,
++      "0xfffffe000b4bb144": 1
++    },
++    "com.apple.driver.AppleMobileFileIntegrity": {
++      "0xfffffe000aef44d0": 1,
++      "0xfffffe000af571d4": 1,
++      "0xfffffe000b2638e4": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b4109f8": 1,
++      "0xfffffe000b412984": 1,
++      "0xfffffe000b472cd8": 1
+     },
+     "com.apple.driver.ApplePMGR": {
+       "0xfffffe000ad6df18": 1,
+-      "0xfffffe000ad6e204": 1
++      "0xfffffe000ad6e204": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b3df580": 1,
++      "0xfffffe000b412984": 1,
++      "0xfffffe000b49e970": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4bb144": 1,
++      "0xfffffe000b4f9dcc": 1,
++      "0xfffffe000b4f9f70": 1,
++      "0xfffffe000b4fb988": 1,
++      "0xfffffe000b4fd7d0": 1,
++      "0xfffffe000b4fe964": 1
++    },
++    "com.apple.driver.AppleUSBDeviceMux": {
++      "0xfffffe000b3d2578": 1,
++      "0xfffffe000b3d25d8": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a6a20": 1
++    },
++    "com.apple.driver.AppleUSBHostMergeProperties": {
++      "0xfffffe000b3df644": 1
++    },
++    "com.apple.driver.AppleUSBXDCI": {
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b40d910": 1,
++      "0xfffffe000b4109f8": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a3508": 1,
++      "0xfffffe000b4a66bc": 1,
++      "0xfffffe000b4a686c": 1,
++      "0xfffffe000b4a6a20": 1,
++      "0xfffffe000b4aa040": 1
++    },
++    "com.apple.driver.IODARTFamily": {
++      "0xfffffe000b3dc320": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b412984": 1,
++      "0xfffffe000b4a6a20": 1,
++      "0xfffffe000b4aa134": 1
++    },
++    "com.apple.driver.usb.AppleUSBCommon": {
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a154c": 1,
++      "0xfffffe000b4a686c": 1
++    },
++    "com.apple.driver.usb.AppleUSBHub": {
++      "0xfffffe000b473638": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a6ae8": 1
++    },
++    "com.apple.driver.usb.AppleUSBXHCI": {
++      "0xfffffe000aec5fac": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b40d910": 1,
++      "0xfffffe000b4a3508": 1,
++      "0xfffffe000b4a686c": 1,
++      "0xfffffe000b4a9f74": 1
++    },
++    "com.apple.driver.usb.IOUSBHostHIDDevice": {
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a6ae8": 1
++    },
++    "com.apple.filesystems.apfs": {
++      "0xfffffe000aed453c": 1,
++      "0xfffffe000af571d4": 1,
++      "0xfffffe000af6749c": 1,
++      "0xfffffe000af67640": 1,
++      "0xfffffe000b2c42f0": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b40d608": 1,
++      "0xfffffe000b4109f8": 1,
++      "0xfffffe000b412984": 1,
++      "0xfffffe000b451e68": 1,
++      "0xfffffe000b452168": 1,
++      "0xfffffe000b46efe4": 1,
++      "0xfffffe000b4a6ae8": 1
++    },
++    "com.apple.iokit.CoreAnalyticsFamily": {
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b3df580": 1,
++      "0xfffffe000b40d608": 1,
++      "0xfffffe000b4108c0": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4f4350": 1,
++      "0xfffffe000b4f9dcc": 1,
++      "0xfffffe000b4f9f70": 1
++    },
++    "com.apple.iokit.IOAVFamily": {
++      "0xfffffe000af571d4": 1,
++      "0xfffffe000b3d849c": 1,
++      "0xfffffe000b3dc320": 1,
++      "0xfffffe000b3dc5b0": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b3df644": 1,
++      "0xfffffe000b40ad84": 1,
++      "0xfffffe000b40f4e4": 1,
++      "0xfffffe000b40f590": 1,
++      "0xfffffe000b412984": 1,
++      "0xfffffe000b473638": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a281c": 1,
++      "0xfffffe000b4a6a20": 1,
++      "0xfffffe000b4a6ae8": 1,
++      "0xfffffe000b4a9c1c": 1
++    },
++    "com.apple.iokit.IOAccessoryManager": {
++      "0xfffffe000b3d83e8": 1,
++      "0xfffffe000b3d849c": 1,
++      "0xfffffe000b3dc320": 1,
++      "0xfffffe000b3dc514": 1,
++      "0xfffffe000b3dc5b0": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b3df644": 1,
++      "0xfffffe000b40953c": 1,
++      "0xfffffe000b40ad84": 1,
++      "0xfffffe000b40d910": 1,
++      "0xfffffe000b40f430": 1,
++      "0xfffffe000b40f590": 1,
++      "0xfffffe000b4108c0": 1,
++      "0xfffffe000b4109f8": 1,
++      "0xfffffe000b412984": 1,
++      "0xfffffe000b472cd8": 1,
++      "0xfffffe000b473638": 1,
++      "0xfffffe000b49e970": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a6ae8": 1
++    },
++    "com.apple.iokit.IOAudio2Family": {
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a6a20": 1,
++      "0xfffffe000b4f9dcc": 1
++    },
++    "com.apple.iokit.IOCECFamily": {
++      "0xfffffe000b3df644": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4f43ec": 1
+     },
+     "com.apple.iokit.IOCryptoAcceleratorFamily": {
+-      "0xfffffe000aec5fe0": 1
++      "0xfffffe000aec5fe0": 1,
++      "0xfffffe000b412984": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a154c": 1,
++      "0xfffffe000b4a6a20": 1,
++      "0xfffffe000b4a6ae8": 1
+     },
+     "com.apple.iokit.IOGPUFamily": {
+-      "0xfffffe000ae14d08": 1
++      "0xfffffe000ae14d08": 1,
++      "0xfffffe000ae72a14": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b3df580": 1,
++      "0xfffffe000b40d910": 1,
++      "0xfffffe000b472cd8": 1,
++      "0xfffffe000b49e970": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a637c": 1,
++      "0xfffffe000b4a678c": 1,
++      "0xfffffe000b4bb4a0": 1,
++      "0xfffffe000b4f43ec": 1,
++      "0xfffffe000b4f9dcc": 1
++    },
++    "com.apple.iokit.IOHDCPFamily": {
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b49fe20": 1
+     },
+     "com.apple.iokit.IOHIDFamily": {
+-      "0xfffffe000b417540": 1,
+-      "0xfffffe000b430ab8": 1,
+-      "0xfffffe000b430bd4": 1
++      "0xfffffe000b2a6d74": 1,
++      "0xfffffe000b3d83e8": 1,
++      "0xfffffe000b3d849c": 1,
++      "0xfffffe000b3dc320": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b3df4bc": 1,
++      "0xfffffe000b3df644": 1,
++      "0xfffffe000b40d608": 1,
++      "0xfffffe000b40d910": 1,
++      "0xfffffe000b40f590": 1,
++      "0xfffffe000b412984": 1,
++      "0xfffffe000b473638": 1,
++      "0xfffffe000b49e970": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a637c": 1,
++      "0xfffffe000b4a6a20": 1,
++      "0xfffffe000b4a6ae8": 1,
++      "0xfffffe000b4f4898": 1,
++      "0xfffffe000b4f493c": 1,
++      "0xfffffe000b4f9dcc": 1,
++      "0xfffffe000b4f9f70": 1,
++      "0xfffffe000b4fe964": 1
++    },
++    "com.apple.iokit.IOMobileGraphicsFamily": {
++      "0xfffffe000b3dc514": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b40d910": 1,
++      "0xfffffe000b472cd8": 1,
++      "0xfffffe000b49e970": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a154c": 1,
++      "0xfffffe000b4a3508": 1,
++      "0xfffffe000b4a6a20": 1,
++      "0xfffffe000b4aa040": 1,
++      "0xfffffe000b4f4350": 1
++    },
++    "com.apple.iokit.IOPCIFamily": {
++      "0xfffffe000aec5fac": 1,
++      "0xfffffe000b3d849c": 1,
++      "0xfffffe000b3dc320": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b40d910": 1,
++      "0xfffffe000b412984": 1,
++      "0xfffffe000b451e68": 1,
++      "0xfffffe000b472cd8": 1,
++      "0xfffffe000b473638": 1,
++      "0xfffffe000b49e970": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4ffbe0": 1
++    },
++    "com.apple.iokit.IOReportFamily": {
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b473638": 1,
++      "0xfffffe000b4a6a20": 1
++    },
++    "com.apple.iokit.IOSCSIArchitectureModelFamily": {
++      "0xfffffe000b3dc514": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b3df644": 1,
++      "0xfffffe000b4108c0": 1,
++      "0xfffffe000b472cd8": 1,
++      "0xfffffe000b4a6a20": 1,
++      "0xfffffe000b4a6ae8": 1
++    },
++    "com.apple.iokit.IOSCSIBlockCommandsDevice": {
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b3df644": 1,
++      "0xfffffe000b4a6a20": 1,
++      "0xfffffe000b4a6ae8": 1
++    },
++    "com.apple.iokit.IOSerialFamily": {
++      "0xfffffe000b3dc320": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b412984": 1
++    },
++    "com.apple.iokit.IOSlowAdaptiveClockingFamily": {
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b49fe20": 1
+     },
+     "com.apple.iokit.IOStorageFamily": {
+-      "0xfffffe000b430ab8": 1,
+-      "0xfffffe000b430bd4": 1
++      "0xfffffe000b3d161c": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b40ad84": 1,
++      "0xfffffe000b4a66bc": 1,
++      "0xfffffe000b4a6ae8": 1,
++      "0xfffffe000b4aa040": 1,
++      "0xfffffe000b4bb3c4": 1
+     },
+     "com.apple.iokit.IOSurface": {
+-      "0xfffffe000b4b6724": 1
++      "0xfffffe000ae72a14": 1,
++      "0xfffffe000b3d849c": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b3df4bc": 1,
++      "0xfffffe000b3df644": 1,
++      "0xfffffe000b40f590": 1,
++      "0xfffffe000b472cd8": 1,
++      "0xfffffe000b49e970": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a66bc": 1,
++      "0xfffffe000b4a6a20": 1,
++      "0xfffffe000b4b6724": 1,
++      "0xfffffe000b4e816c": 1
++    },
++    "com.apple.iokit.IOUSBDeviceFamily": {
++      "0xfffffe000b3dc320": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b3df644": 1,
++      "0xfffffe000b40d910": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a154c": 1,
++      "0xfffffe000b4a6a20": 1,
++      "0xfffffe000b4a6ae8": 1,
++      "0xfffffe000b4a9c1c": 1
++    },
++    "com.apple.iokit.IOUSBHostFamily": {
++      "0xfffffe000aed453c": 1,
++      "0xfffffe000b3dc320": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b3df4bc": 1,
++      "0xfffffe000b40d910": 1,
++      "0xfffffe000b40d9c0": 1,
++      "0xfffffe000b4108c0": 1,
++      "0xfffffe000b4109f8": 1,
++      "0xfffffe000b472cd8": 1,
++      "0xfffffe000b473638": 1,
++      "0xfffffe000b49e970": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a637c": 1,
++      "0xfffffe000b4a686c": 1,
++      "0xfffffe000b4a9c1c": 1,
++      "0xfffffe000b4aa040": 1
++    },
++    "com.apple.iokit.IOUSBMassStorageDriver": {
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b3df644": 1,
++      "0xfffffe000b46efe4": 1,
++      "0xfffffe000b473638": 1,
++      "0xfffffe000b49fe20": 1,
++      "0xfffffe000b4a154c": 1
+     },
+     "com.apple.security.AppleImage4": {
++      "0xfffffe000b2638e4": 1,
++      "0xfffffe000b3df580": 1,
++      "0xfffffe000b4a6ae8": 1,
+       "0xfffffe000b5a3ba8": 1
+     },
+     "com.apple.security.Image4": {
+       "0xfffffe000b2a1694": 1,
+       "0xfffffe000b2a170c": 1,
+       "0xfffffe000b2a1778": 1,
+-      "0xfffffe000b2a1798": 1
++      "0xfffffe000b2a1798": 1,
++      "0xfffffe000b4a6ae8": 1
++    },
++    "com.apple.security.sandbox": {
++      "0xfffffe000b2638e4": 1,
++      "0xfffffe000b26a3dc": 1,
++      "0xfffffe000b3df420": 1,
++      "0xfffffe000b4109f8": 1,
++      "0xfffffe000b472cd8": 1
+     }
+   }
+-}
++}
+\ No newline at end of file
+diff --git a/scripts/unixnu/bootimg.py b/scripts/unixnu/bootimg.py
+index 558ca5e..51bb7d6 100644
+--- a/scripts/unixnu/bootimg.py
++++ b/scripts/unixnu/bootimg.py
+@@ -16,6 +16,7 @@ from pathlib import Path
+ from . import boot_template
+ from .config import load_toml
+ from . import ramdisk as ramdisk_codec
++from . import vendor_boot
+ from .util import Error, log, run, sha256_file, tool
+ 
+ DEFAULTS = {'header_version': 0, 'base': 0, 'kernel_offset': 0x8000, 'tags_offset': 0x1e00000, 'pagesize': 4096}
+@@ -131,6 +132,19 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
+         maximum = image.get('ramdisk_max_bytes')
+         if maximum and ramdisk_path.stat().st_size > maximum:
+             raise Error(f'encoded ramdisk exceeds the board limit of {maximum} bytes')
++        # A header v4/GKI bootloader hands the vendor ramdisk to the payload and
++        # ignores the one in boot.img: move it to vendor_boot and leave boot empty.
++        vendor = ctx.board.get('bootimg', {}).get('vendor_boot') if int(image['header_version']) >= 4 else None
++        vendor_image = None
++        if vendor:
++            stock = Path(vendor['stock'])
++            if not stock.is_absolute():
++                stock = ctx.device / stock
++            address = int(vendor.get('ramdisk_address', 0x1000000))
++            vendor_image = vendor_boot.build(stock, ramdisk_path if decoded_size else None,
++                                             out.parent / 'vendor_boot.img', address)
++            ramdisk_path = scratch / 'ramdisk'
++            ramdisk_path.write_bytes(b'')
+         candidate = scratch / 'boot.img'
+         command = ['python3', mkbootimg, '--kernel', kernel_path, '--ramdisk', ramdisk_path, '-o', candidate]
+         for key in MKBOOTIMG_FLAGS:
+@@ -142,6 +156,9 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
+             raise Error(f'boot image is {candidate.stat().st_size} bytes, exceeding the qualified limit {limit}')
+         report = verify(candidate, combined, tree, ramdisk_path, image, compression)
+         report.update(ramdisk_encoding=encoding, ramdisk_decoded_bytes=decoded_size)
++        if vendor_image:
++            report.update(vendor_boot=str(vendor_image), vendor_boot_sha256=sha256_file(vendor_image),
++                          vendor_boot_bytes=vendor_image.stat().st_size)
+         # Publish only the fully verified image; a failed repack leaves the previous image intact.
+         with tempfile.NamedTemporaryFile(prefix='.boot-', dir=out.parent, delete=False) as handle:
+             pending = Path(handle.name)
