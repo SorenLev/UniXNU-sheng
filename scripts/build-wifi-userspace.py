@@ -74,6 +74,8 @@ if _supplicant.returncode:
     print("warning: native Wi-Fi supplicant build failed; packaging images without Wi-Fi", flush=True)
     print((_supplicant.stdout or "")[-6000:], flush=True)
     print((_supplicant.stderr or "")[-6000:], flush=True)
+    for _name in ("bin", "etc/wifi", "daemons", "xpc"):
+        (out / _name).mkdir(parents=True, exist_ok=True)
     _files = {str(path.relative_to(out)): hashlib.sha256(path.read_bytes()).hexdigest()
               for path in sorted((out / "firmware").rglob("*")) if path.is_file()}
     (out / "report.json").write_text(json.dumps({"built": False, "target": args.target,
