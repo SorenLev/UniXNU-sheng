@@ -149,6 +149,26 @@ jobs:
           if [ "$OS_PROFILE" = 27 ] && [ "$INIT_DATA" = true ]; then
             args+=(--init-data)
           fi
+          # The build tree is assembled while package.sh runs. Watch for it and make sure the
+          # GENI SPI module the touch sources include is a real directory, not a link to a path
+          # this run never fetched.
+          (
+            for _ in $(seq 1 2400); do
+              tree=$(ls -d ../UniXNU/out/sheng/*/*/tree 2>/dev/null | head -n 1)
+              if [ -n "$tree" ]; then
+                echo "== tree fixup: $tree"
+                ls -ld "$tree/drivers/QcomGeniSpi" "$tree/drivers/QcomGeniSpi/GeniSpi.h" 2>&1 | head -n 4
+                if [ ! -f "$tree/drivers/QcomGeniSpi/GeniSpi.h" ]; then
+                  echo "== tree fixup: copying QcomGeniSpi from the UniXNU checkout"
+                  rm -rf "$tree/drivers/QcomGeniSpi"
+                  cp -R ../UniXNU/drivers/QcomGeniSpi "$tree/drivers/QcomGeniSpi"
+                  ls -l "$tree/drivers/QcomGeniSpi" 2>&1 | head -n 8
+                fi
+                break
+              fi
+              sleep 1
+            done
+          ) &
           set +e
           scripts/package.sh "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/package.log"
           status=${PIPESTATUS[0]}
