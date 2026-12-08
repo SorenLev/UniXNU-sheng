@@ -126,6 +126,16 @@ jobs:
         working-directory: device
         run: |
           python3 scripts/extract-files.py --section Video
+      - name: device inputs (wifi sources)
+        working-directory: device
+        continue-on-error: true
+        run: |
+          # freebsd-src moved past the locked revision; fetch the exact commit the lock names.
+          rm -rf drivers/Ath12kWifi/deps/freebsd
+          git init -q drivers/Ath12kWifi/deps/freebsd
+          git -C drivers/Ath12kWifi/deps/freebsd remote add origin https://github.com/freebsd/freebsd-src.git
+          git -C drivers/Ath12kWifi/deps/freebsd fetch --depth 1 --filter=blob:none origin 95719d8a895bf8170851e9844d9b4092b1d2b6fe
+          git -C drivers/Ath12kWifi/deps/freebsd checkout -q FETCH_HEAD
           bash drivers/Ath12kWifi/tools/fetch-sources.sh
       - name: package
         working-directory: device
