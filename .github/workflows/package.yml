@@ -122,6 +122,11 @@ jobs:
           if not path.is_file() and os.environ['INIT_DATA'] != 'true':
               raise SystemExit('No saved seed. Supply the ORIGINAL seed for an existing installation, or select init_data for a FIRST installation')
           PY
+      - name: device inputs
+        working-directory: device
+        run: |
+          python3 scripts/extract-files.py --section Video
+          bash drivers/Ath12kWifi/tools/fetch-sources.sh
       - name: package
         working-directory: device
         env:
