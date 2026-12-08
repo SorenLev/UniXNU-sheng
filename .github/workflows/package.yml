@@ -149,7 +149,16 @@ jobs:
           if [ "$OS_PROFILE" = 27 ] && [ "$INIT_DATA" = true ]; then
             args+=(--init-data)
           fi
-          scripts/package.sh "${args[@]}"
+          set +e
+          scripts/package.sh "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/package.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "---- tail of package.log ----"
+            tail -n 40 "$RUNNER_TEMP/package.log"
+            msg=$(grep -aE 'Traceback|Error|error:|missing|Not found|not found|No such file|failed|FAILED|undefined' "$RUNNER_TEMP/package.log" | tail -n 4 | cut -c1-180 | tr '\n' ' ')
+            echo "::error title=package.sh failed::$msg"
+          fi
+          exit "$status"
       - uses: actions/cache/save@v4
         if: always() && inputs.os == '27' && steps.data-cache.outputs.cache-hit != 'true' && hashFiles('UniXNU/out/sheng/ipados-27.0.1-24A446/sheng_ipados27/runtime/data.dbr') != ''
         with:
