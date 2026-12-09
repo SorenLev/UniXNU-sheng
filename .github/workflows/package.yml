@@ -151,13 +151,13 @@ jobs:
           git -C UniXNU/drivers/RamBlock apply -v "$KG/sub_RamBlock.diff"
           git -C UniXNU/kits/XnuPrelink apply -v "$KG/sub_XnuPrelink.diff"
           git -C device/drivers/ShengUfs apply -v "$KG/sub_ShengUfs.diff"
-          target=$(find UniXNU -path '*crates/metal2vulkan-runtime/src/copied.rs' -print -quit)
-          if [ -n "$target" ]; then
-            root=${target%/crates/metal2vulkan-runtime/src/copied.rs}
-            ( cd "$root" && git apply -v "$KG/sub_0065-read-pages-on-ios.patch" ) || echo "warning: 0065 read-pages patch did not apply at $root"
-          else
-            echo "warning: metal2vulkan-runtime not present; skipping 0065"
-          fi
+          # build-adreno-metal-bridge.py reads its patch list from drivers/AdrenoMetal/bridge/patches,
+          # and the list asks for 0065-read-pages-on-ios.patch, which the AdrenoMetal pin does not ship.
+          # Stage it under that exact name, otherwise the bridge build dies on `git apply` exit 128.
+          mkdir -p UniXNU/drivers/AdrenoMetal/bridge/patches
+          cp -v "$KG/sub_0065-read-pages-on-ios.patch" UniXNU/drivers/AdrenoMetal/bridge/patches/0065-read-pages-on-ios.patch
+          ls -l UniXNU/drivers/AdrenoMetal/bridge/patches/0065-read-pages-on-ios.patch
+          grep -F 0065 UniXNU/scripts/build-adreno-metal-bridge.py
       - name: package
         working-directory: device
         env:
