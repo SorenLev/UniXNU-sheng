@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   package:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
@@ -49,6 +49,18 @@ jobs:
           ref: b303410c8e401fc9419ae65a024356ed09a438ef
           path: uefi-sheng
           submodules: recursive
+      - name: select Xcode 26 (clang 21)
+        run: |
+          set -x
+          X=""
+          for d in /Applications/Xcode_26.*.app; do
+            [ -d "$d" ] || continue
+            X="$d"
+          done
+          if [ -z "$X" ]; then echo "no Xcode 26 image present"; xcodebuild -version; exit 1; fi
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+          xcrun clang --version
       - name: tools
         run: |
           brew install dtc llvm lld cmake mtools ninja glslang shaderc spirv-tools bison pkgconf rustup blacktop/tap/ipsw
@@ -195,3 +207,4 @@ jobs:
             UniXNU/out/sheng/*/*/payload/payload.img
             UniXNU/out/sheng/*/*/kernel/kernel.macho
             UniXNU/out/sheng/*/*/package.manifest.json
+
