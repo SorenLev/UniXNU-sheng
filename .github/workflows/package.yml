@@ -158,6 +158,14 @@ jobs:
           cp -v "$KG/sub_0065-read-pages-on-ios.patch" UniXNU/drivers/AdrenoMetal/bridge/patches/0065-read-pages-on-ios.patch
           ls -l UniXNU/drivers/AdrenoMetal/bridge/patches/0065-read-pages-on-ios.patch
           grep -F 0065 UniXNU/scripts/build-adreno-metal-bridge.py
+      # The Wi-Fi component builds a wpa_supplicant from locked ath12k/mac80211 sources that live in
+      # drivers/Ath12kWifi/deps. Nothing fetches them on a fresh runner, so the check inside
+      # prepare-supplicant.py fails late in the build; fetch them here while the network is up.
+      - name: wifi sources
+        run: |
+          cd device/drivers/Ath12kWifi
+          python3 tools/fetch-sources.py || echo "warning: Wi-Fi sources could not be fetched"
+          python3 tools/fetch-sources.py --check || echo "warning: Wi-Fi sources are still incomplete"
       - name: package
         working-directory: device
         env:
