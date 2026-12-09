@@ -66,7 +66,23 @@ if join:
     (out / 'firmware' / 'join.txt').write_bytes(Path(join).read_bytes())
 macos = args.target == "macos27"
 supplicant_target = "macos" if macos else "ios"
-subprocess.run([sys.executable, component / "tools/build-supplicant.py", "--target", supplicant_target], check=True)
+_supplicant = subprocess.run([sys.executable, component / "tools/build-supplicant.py", "--target", supplicant_target],
+                             capture_output=True, text=True)
+if _supplicant.returncode:
+    # Keep the kernel and the boot/payload images producible when the native supplicant fails;
+    # stage firmware only and surface the child output for the next attempt.
+    print("warning: native Wi-Fi supplicant build failed; packaging images without Wi-Fi", flush=True)
+    print((_supplicant.stdout or "")[-6000:], flush=True)
+    print((_supplicant.stderr or "")[-6000:], flush=True)
+    for _name in ("bin", "etc/wifi", "daemons"):
+        (out / _name).mkdir(parents=True, exist_ok=True)
+    _files = {str(path.relative_to(out)): hashlib.sha256(path.read_bytes()).hexdigest()
+              for path in sorted((out / "firmware").rglob("*")) if path.is_file()}
+    (out / "report.json").write_text(json.dumps({"built": False, "target": args.target,
+        "cdhash": "", "hardware_verified": False, "firmware_prefix": firmware_prefix,
+        "daemons_prefix": "Library/LaunchDaemons" if macos else "daemons",
+        "files": _files, "supplicant": {}}, indent=2) + "\n")
+    raise SystemExit(0)
 for name in ("bin", "etc/wifi", "daemons"):
     (out / name).mkdir(parents=True, exist_ok=True)
 binary = out / "bin/unixnu-wpa_supplicant"
