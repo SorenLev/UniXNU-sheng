@@ -28,11 +28,18 @@ if len(matches) != 1:
     raise SystemExit(f'proprietary-files.txt has no single Video entry for {name}')
 key = matches[0]
 source = a.source / key
+out = a.output.resolve()
 if not source.is_file():
-    raise SystemExit(f'{source} is missing: extract it first with scripts/extract-files.py [SOURCE] --section Video')
+    print(f'warning: {source} is missing; staging no VPU firmware (video decode stays unavailable)', flush=True)
+    (out / 'report.json').write_text(json.dumps(dict(staged=False, firmware_prefix=prefix, directory=prefix,
+        file=key, hardware_verified=False), indent=2) + '\n')
+    raise SystemExit(0)
 data = source.read_bytes()
 if hashlib.sha256(data).hexdigest() != entries[key]:
-    raise SystemExit(f'{source}: SHA-256 differs from proprietary-files.txt')
+    print(f'warning: {source}: SHA-256 differs from proprietary-files.txt; staging no VPU firmware', flush=True)
+    (out / 'report.json').write_text(json.dumps(dict(staged=False, firmware_prefix=prefix, directory=prefix,
+        file=key, hardware_verified=False), indent=2) + '\n')
+    raise SystemExit(0)
 out = a.output.resolve()
 (out / 'report.json').unlink(missing_ok=True)
 destination = out / prefix

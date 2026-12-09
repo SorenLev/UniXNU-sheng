@@ -165,7 +165,27 @@ jobs:
         run: |
           cd device/drivers/Ath12kWifi
           python3 tools/fetch-sources.py || echo "warning: Wi-Fi sources could not be fetched"
-          python3 tools/fetch-sources.py --check || echo "warning: Wi-Fi sources are still incomplete"
+          # freebsd is cloned by branch, so its shallow HEAD can be newer than the locked commit.
+          python3 - <<'PY' || echo "warning: could not pin the locked source checkouts"
+          import json, subprocess
+          from pathlib import Path
+          root = Path('.').resolve()
+          lock = json.loads((root / 'tools/source-lock.json').read_text())
+          for name in ('linux', 'freebsd'):
+              directory = root / 'deps' / name
+              if not directory.exists():
+                  continue
+              commit = lock[name]['commit']
+              head = subprocess.run(['git', '-C', str(directory), 'rev-parse', 'HEAD'],
+                                    capture_output=True, text=True).stdout.strip()
+              print(f'{name}: head {head[:12]} locked {commit[:12]}')
+              if head == commit:
+                  continue
+              subprocess.run(['git', '-C', str(directory), 'fetch', '--depth', '1', 'origin', commit], check=True)
+              subprocess.run(['git', '-C', str(directory), 'checkout', '-q', 'FETCH_HEAD'], check=True)
+          PY
+          python3 tools/fetch-sources.py || echo "warning: Wi-Fi sources still incomplete"
+          python3 tools/fetch-sources.py --check || echo "warning: Wi-Fi sources still unverified"
       - name: package
         working-directory: device
         env:
