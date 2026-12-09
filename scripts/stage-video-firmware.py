@@ -29,6 +29,7 @@ if len(matches) != 1:
 key = matches[0]
 source = a.source / key
 out = a.output.resolve()
+out.mkdir(parents=True, exist_ok=True)
 if not source.is_file():
     print(f'warning: {source} is missing; staging no VPU firmware (video decode stays unavailable)', flush=True)
     (out / 'report.json').write_text(json.dumps(dict(staged=False, firmware_prefix=prefix, directory=prefix,
