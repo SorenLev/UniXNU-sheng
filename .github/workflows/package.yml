@@ -30,7 +30,14 @@ concurrency:
 
 jobs:
   package:
-    runs-on: macos-15
+    # Ask for two arm64 macOS images at once: whichever fleet grants a runner first builds,
+    # so a single 15-minute acquisition window is not the whole bet. Both images carry Xcode 26.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    name: package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
@@ -107,7 +114,7 @@ jobs:
           path: |
             UniXNU/out/sheng/ipados-27.0.1-24A446/sheng_ipados27/runtime/data.dbr
             UniXNU/out/sheng/ipados-27.0.1-24A446/sheng_ipados27/runtime/inputs.json
-          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}
+          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ matrix.os }}
       - name: prepare preserved Data seed
         if: inputs.os == '27'
         env:
@@ -221,12 +228,12 @@ jobs:
           path: |
             UniXNU/out/sheng/ipados-27.0.1-24A446/sheng_ipados27/runtime/data.dbr
             UniXNU/out/sheng/ipados-27.0.1-24A446/sheng_ipados27/runtime/inputs.json
-          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}
+          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ matrix.os }}
       - name: installation seed backup
         if: always() && inputs.os == '27' && hashFiles('UniXNU/out/sheng/ipados-27.0.1-24A446/sheng_ipados27/runtime/data.dbr') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: installation-seed-${{ inputs.os }}
+          name: installation-seed-${{ inputs.os }}-${{ matrix.os }}
           retention-days: 1
           path: |
             UniXNU/out/sheng/*/*/runtime/data.dbr
@@ -234,7 +241,7 @@ jobs:
       - name: images
         uses: actions/upload-artifact@v4
         with:
-          name: images-${{ inputs.os }}
+          name: images-${{ inputs.os }}-${{ matrix.os }}
           retention-days: 1
           if-no-files-found: error
           path: |
