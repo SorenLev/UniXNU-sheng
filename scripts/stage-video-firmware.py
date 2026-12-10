@@ -30,17 +30,19 @@ key = matches[0]
 source = a.source / key
 out = a.output.resolve()
 out.mkdir(parents=True, exist_ok=True)
-if not source.is_file():
-    print(f'warning: {source} is missing; staging no VPU firmware (video decode stays unavailable)', flush=True)
+# build-boot-runtime.py feeds report['directory'] to addon-add-dir.py, which refuses a path that is not
+# an existing directory, so the tolerated "nothing staged" case still has to leave an empty prefix behind.
+def skip(reason):
+    (out / prefix).mkdir(parents=True, exist_ok=True)
+    print(f'warning: {reason}; staging no VPU firmware (video decode stays unavailable)', flush=True)
     (out / 'report.json').write_text(json.dumps(dict(staged=False, firmware_prefix=prefix, directory=prefix,
         file=key, hardware_verified=False), indent=2) + '\n')
     raise SystemExit(0)
+if not source.is_file():
+    skip(f'{source} is missing')
 data = source.read_bytes()
 if hashlib.sha256(data).hexdigest() != entries[key]:
-    print(f'warning: {source}: SHA-256 differs from proprietary-files.txt; staging no VPU firmware', flush=True)
-    (out / 'report.json').write_text(json.dumps(dict(staged=False, firmware_prefix=prefix, directory=prefix,
-        file=key, hardware_verified=False), indent=2) + '\n')
-    raise SystemExit(0)
+    skip(f'{source}: SHA-256 differs from proprietary-files.txt')
 out = a.output.resolve()
 (out / 'report.json').unlink(missing_ok=True)
 destination = out / prefix
