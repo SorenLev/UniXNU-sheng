@@ -170,8 +170,13 @@ jobs:
       # prepare-supplicant.py fails late in the build; fetch them here while the network is up.
       # Cheap canary: run the firmware stager now, so a missing input surfaces in seconds
       # instead of after the 40-minute runtime build.
-      - name: firmware stager canary
+      - name: proprietary firmware
         run: |
+          set -e
+          cd device
+          python3 scripts/extract-files.py
+          python3 scripts/extract-files.py --check
+          cd ..
           python3 device/scripts/stage-video-firmware.py "$RUNNER_TEMP/vpu-canary" || echo "warning: VPU stager canary failed"
           ls -l "$RUNNER_TEMP/vpu-canary" 2>/dev/null || true
           cat "$RUNNER_TEMP/vpu-canary/report.json" 2>/dev/null || true
