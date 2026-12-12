@@ -1,0 +1,19 @@
+name: runner probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15, macos-14, macos-13]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Say hello
+        run: |
+          echo "label=${{ matrix.os }}"
+          sw_vers || true
+          uname -m || true
+          xcodebuild -version || true
