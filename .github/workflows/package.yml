@@ -30,12 +30,12 @@ concurrency:
 
 jobs:
   package:
-    # Ask for two arm64 macOS images at once: whichever fleet grants a runner first builds,
-    # so a single 15-minute acquisition window is not the whole bet. Both images carry Xcode 26.
+    # macos-26 only: macos-15 has died in LDFILELIST bsd since #24 (a separate
+    # toolchain problem), so a second leg only burns an hour of runner time.
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        os: [macos-26]
     name: package (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 360
