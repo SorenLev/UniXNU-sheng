@@ -1,8 +1,28 @@
 diff --git a/fileset_layout.py b/fileset_layout.py
-index 384818e..1056511 100644
 --- a/fileset_layout.py
 +++ b/fileset_layout.py
-@@ -230,8 +230,11 @@ class Layout:
+@@ -115,7 +115,19 @@
+             raise ValueError('Native code would collide with collection data')
+         self.roots.pop('__TEXT_BOOT_EXEC', None)
+         code['size'] = code['filesize'] = code_end - code['va']
+-        self.reserve('__DATA', self.roots['__DATA']['va'])
++        # A small retained kext segment can sit just inside the __DATA root mapping
++        # and leave the head of it too short for the native segment. Place __DATA
++        # into the first hole that fits and map only whole pages of it, the same way
++        # __TEXT is placed into __PRELINK_TEXT, instead of insisting on the root's
++        # first byte and failing on a few hundred bytes of retained data.
++        data_used = self.used('__DATA')
++        self.reserve('__DATA', self.hole('__DATA', align(data_used, 0x1000)))
++        data_room = self.room('__DATA', self.placements['__DATA'])
++        self.mapped['__DATA'] = min(self.segment('__DATA')['size'], data_room // 0x1000 * 0x1000)
++        if data_used > self.mapped['__DATA']:
++            raise ValueError(f'No room for {data_used:#x} bytes in __DATA: '
++                             f'{self.mapped["__DATA"]:#x} bytes of whole pages are free at '
++                             f'{self.placements["__DATA"]:#x}')
+         link = self.roots['__LINKEDIT']
+         for name in ('__LINKINFO', '__LINKEDIT'):
+             self.reserve(name, self.allocate(self.segment(name)['size']))
+@@ -230,8 +242,11 @@
              begin, end = self.placements[segment['name']], self.end(segment['name'])
              if begin % PAGE:
                  raise ValueError('Unaligned native segment')
