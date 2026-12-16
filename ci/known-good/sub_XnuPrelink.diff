@@ -1,38 +1,141 @@
 diff --git a/fileset_layout.py b/fileset_layout.py
+index 384818e..760e165 100644
 --- a/fileset_layout.py
 +++ b/fileset_layout.py
-@@ -115,7 +115,19 @@
+@@ -86,6 +86,7 @@ class Layout:
+                 if segment['name'] == '__TEXT_EXEC' and segment['filesize']:
+                     self.retained_code.append((segment['va'], segment['va'] + segment['filesize'], name))
+         self.placements = {}
++        self.data_spilled = False
+         self.cursor = align(max(len(cache.data), max(s['va'] + s['size'] - cache.base
+                                                   for s in cache.segments)))
+         # Native __TEXT (the entry's header, constants and strings) goes into a hole of the original __PRELINK_TEXT. The linker
+@@ -115,7 +116,7 @@ class Layout:
              raise ValueError('Native code would collide with collection data')
          self.roots.pop('__TEXT_BOOT_EXEC', None)
          code['size'] = code['filesize'] = code_end - code['va']
 -        self.reserve('__DATA', self.roots['__DATA']['va'])
-+        # A small retained kext segment can sit just inside the __DATA root mapping
-+        # and leave the head of it too short for the native segment. Place __DATA
-+        # into the first hole that fits and map only whole pages of it, the same way
-+        # __TEXT is placed into __PRELINK_TEXT, instead of insisting on the root's
-+        # first byte and failing on a few hundred bytes of retained data.
-+        data_used = self.used('__DATA')
-+        self.reserve('__DATA', self.hole('__DATA', align(data_used, 0x1000)))
-+        data_room = self.room('__DATA', self.placements['__DATA'])
-+        self.mapped['__DATA'] = min(self.segment('__DATA')['size'], data_room // 0x1000 * 0x1000)
-+        if data_used > self.mapped['__DATA']:
-+            raise ValueError(f'No room for {data_used:#x} bytes in __DATA: '
-+                             f'{self.mapped["__DATA"]:#x} bytes of whole pages are free at '
-+                             f'{self.placements["__DATA"]:#x}')
++        self.reserve('__DATA', self.place_data())
          link = self.roots['__LINKEDIT']
          for name in ('__LINKINFO', '__LINKEDIT'):
              self.reserve(name, self.allocate(self.segment(name)['size']))
-@@ -230,8 +242,11 @@
-             begin, end = self.placements[segment['name']], self.end(segment['name'])
-             if begin % PAGE:
-                 raise ValueError('Unaligned native segment')
--            if any(begin < e and b < end for b, e in self.occupied + placed):
--                raise ValueError(f'Native {segment["name"]} overlaps a retained segment')
-+            clash = [(b, e) for b, e in self.occupied + placed if begin < e and b < end]
-+            if clash:
-+                raise ValueError(f'Native {segment["name"]} {begin:#x}..{end:#x} '
-+                                 f'({end - begin:#x} bytes) overlaps retained {clash[0][0]:#x}..{clash[0][1]:#x}; '
-+                                 f'room before it is {clash[0][0] - begin:#x} bytes')
-             if not any(s['va'] <= begin and end <= s['va'] + s['size'] for s in self.roots.values()):
-                 raise ValueError(f'Native {segment["name"]} is outside collection mappings')
-             placed.append((begin, end))
+@@ -195,6 +196,28 @@ class Layout:
+         largest = max(largest, limit - align(cursor))
+         raise ValueError(f'No room for {size:#x} bytes in {root_name}: the largest free run is {largest:#x} bytes')
+ 
++    def place_data(self):
++        """Place native __DATA in the __DATA root, or in the appended area its grown __LINKEDIT root covers.
++
++        Retained kext data can split the __DATA root into holes too small for the native segment (the
++        root and the segment are both 2 MiB, so one retained page leaves less than the segment needs).
++        No retained address may move, so if no hole fits, the native segment follows the original
++        collection; root __LINKEDIT grows over that area and fileset_segmented gives that root
++        __DATA's protection, which DarwinBoot requires of a parent segment.
++        """
++        used, size = self.used('__DATA'), self.segment('__DATA')['size']
++        try:
++            address = self.hole('__DATA', align(used, 0x1000))
++        except ValueError:
++            self.data_spilled = True
++            self.mapped['__DATA'] = size
++            return self.allocate(size)
++        room = self.room('__DATA', address)
++        self.mapped['__DATA'] = min(size, room // 0x1000 * 0x1000)
++        if used > self.mapped['__DATA']:
++            raise ValueError(f'No room for {used:#x} bytes in __DATA: {self.mapped["__DATA"]:#x} bytes of whole pages are free')
++        return address
++
+     def translate(self, address):
+         matches = [s for s in self.native.segments if s['va'] <= address < s['va'] + s['size']]
+         if len(matches) != 1:
+diff --git a/fileset_segmented.py b/fileset_segmented.py
+index 00ae54b..1159035 100644
+--- a/fileset_segmented.py
++++ b/fileset_segmented.py
+@@ -340,6 +340,12 @@ class SegmentedEmit(Emit):
+                 segment = self.layout.roots[name]
+                 old_address, = struct.unpack_from('<Q', blob, 24)
+                 struct.pack_into('<4Q', blob, 24, segment['va'], segment['size'], segment['fileoff'], segment['filesize'])
++                if name == '__LINKEDIT' and self.layout.data_spilled:
++                    # The native __DATA follows the collection inside this grown root: DarwinBoot
++                    # requires a child segment's protection to be a subset of its parent's.
++                    for field in (56, 60):
++                        value, = struct.unpack_from('<I', blob, field)
++                        struct.pack_into('<I', blob, field, value | 3)
+                 count, = struct.unpack_from('<I', blob, 64)
+                 for index in range(count):
+                     s = 72 + index*80
+diff --git a/test_fileset_layout.py b/test_fileset_layout.py
+index 79f137c..7419922 100644
+--- a/test_fileset_layout.py
++++ b/test_fileset_layout.py
+@@ -153,5 +153,69 @@ class TextPlacementTests(unittest.TestCase):
+         with self.assertRaisesRegex(ValueError, 'No room'):
+             layout.hole('__PRELINK_TEXT', layout.used('__TEXT'))
+ 
++
++class DataPlacementTests(unittest.TestCase):
++    """Native __DATA sits in the __DATA root; if retained kext data splits it below the segment size it follows the collection."""
++    def layout(self, section_end):
++        layout = object.__new__(Layout)
++        layout.cache = SimpleNamespace(base=0x7004000)
++        layout.native = SimpleNamespace(
++            segments=[{'name': '__DATA', 'va': 0x9000000, 'size': 0x200000, 'fileoff': 0x200000, 'filesize': 0x200000}],
++            sections=[{'segment': '__DATA', 'name': '__data', 'va': 0x9000000, 'size': 0x10},
++                      {'segment': '__DATA', 'name': '__bss', 'va': 0x9000000 + section_end - 0x10, 'size': 0x10}])
++        layout.roots = {'__DATA': {'va': 0x7b834000, 'size': 0x200000}}
++        layout.occupied = [(0x7b834000 + 0x1e8000, 0x7b834000 + 0x1e8000 + 0xdc)]   # 220 bytes of retained kext data
++        layout.placements, layout.mapped, layout.data_spilled = {}, {}, False
++        layout.cursor = 0x4000000     # first byte after the collection, as __init__ computes it
++        return layout
++
++    def test_hole_before_the_retained_page_holds_a_smaller_segment(self):
++        layout = self.layout(section_end=0x1e6000)
++        self.assertEqual(layout.place_data(), 0x7b834000)
++        self.assertEqual((layout.data_spilled, layout.mapped['__DATA']), (False, 0x1e8000))
++        self.assertEqual(layout.used('__DATA'), 0x1e6000)
++
++    def test_full_segment_follows_the_collection_when_no_hole_holds_it(self):
++        layout = self.layout(section_end=0x1fe000)
++        with self.assertRaisesRegex(ValueError, 'No room'):   # 0x1fe000 into the 0x1e8000 hole
++            layout.hole('__DATA', 0x1fe000)
++        layout.placements['__DATA'] = layout.place_data()
++        self.assertEqual(layout.placements['__DATA'], 0x7004000 + 0x4000000)
++        self.assertEqual((layout.data_spilled, layout.mapped['__DATA']), (True, 0x200000))
++        self.assertEqual(layout.end('__DATA'), 0x7004000 + 0x4000000 + 0x200000)
++        self.assertEqual(layout.cursor, 0x4200000)
++
++
++class LinkeditProtectionTests(unittest.TestCase):
++    """A spilled native __DATA is a child of the grown __LINKEDIT root, so that root must carry its protection."""
++    def patched(self, spilled):
++        from collections import Counter
++        from fileset_segmented import SegmentedEmit, LC_SEGMENT_64, LC_UNIXTHREAD
++
++        def command(name, va, size, fileoff, filesize, maxprot, initprot):
++            return struct.pack('<II16sQQQQIIII', LC_SEGMENT_64, 72, name.encode().ljust(16, b'\0'),
++                               va, size, fileoff, filesize, maxprot, initprot, 0, 0)
++
++        data = bytearray(0x1000)
++        data[32:104] = command('__TEXT', 0x1000, 0x1000, 0, 0x1000, 5, 5)
++        data[104:176] = command('__LINKEDIT', 0x2000, 0x4000, 0x1000, 0x4000, 1, 1)
++        emit = object.__new__(SegmentedEmit)
++        emit.cache = SimpleNamespace(data=bytes(data), segments=[{'name': '__TEXT'}, {'name': '__LINKEDIT'}],
++                                     commands=[(LC_SEGMENT_64, 32, 72), (LC_SEGMENT_64, 104, 72)])
++        emit.native = SimpleNamespace(data=bytes(288), command=lambda kind: (0, 288) if kind == LC_UNIXTHREAD else None)
++        emit.layout = SimpleNamespace(
++            roots={'__TEXT': {'va': 0x1000, 'size': 0x1000, 'fileoff': 0, 'filesize': 0x1000},
++                   '__LINKEDIT': {'va': 0x2000, 'size': 0x9000, 'fileoff': 0x1000, 'filesize': 0x9000}},
++            placements={'__TEXT': 0x1000}, translate=lambda address: address, data_spilled=spilled)
++        emit.data, emit.report, emit.closure, emit.fileoff = bytearray(0x1000), Counter(), None, 0
++        emit.patch_headers()
++        fields = struct.unpack_from('<II16sQQQQIIII', emit.data, 104)
++        return fields[4], fields[7], fields[8]        # vmsize, maxprot, initprot
++
++    def test_widened_only_when_data_spilled(self):
++        self.assertEqual(self.patched(True), (0x9000, 3, 3))
++        self.assertEqual(self.patched(False), (0x9000, 1, 1))
++
++
+ if __name__ == '__main__':
+     unittest.main()
