@@ -60,6 +60,8 @@ static volatile uint32_t gCycleFrameApiStubHit;
 static volatile uint32_t gWakeFrameApiStubHit;
 extern "C" __attribute__((weak, visibility("hidden"))) volatile uint32_t sheng_system_sleeping = 0;
 extern "C" __attribute__((weak, visibility("hidden"))) bool sheng_backlight_display_mmio_ready(void) { return true; }
+// Compatibility for GopFramebuffer #32 (expects weak sheng_display_standby_mmio_ready).
+extern "C" __attribute__((weak, visibility("hidden"))) bool sheng_display_standby_mmio_ready(void) { return sheng_backlight_display_mmio_ready(); }
 extern "C" __attribute__((weak, visibility("hidden"))) uint32_t sheng_display_standby_wake_gen(void) { return 0u; }
 extern "C" __attribute__((weak, visibility("hidden"))) bool native_legacy_display_has_confirmed_cycle_frame(uint32_t, bool) {
     __atomic_store_n(&gCycleFrameApiStubHit, 1u, __ATOMIC_RELAXED);
